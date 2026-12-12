@@ -91,6 +91,11 @@
 
 		window.viewer.package.unpack({
 			url: sceneInfo.zip,
+			onError: error => {
+				notice.destroy();
+				window.$message?.error(t("scene.Failed to get scene data"));
+				console.error(error);
+			},
 			onSceneLoad: (sceneJson: ISceneJson) => {
 				if (sceneJson.controls?.state) {
 					MenuOperation.InitControlsState = sceneJson.controls.state;

@@ -28,6 +28,7 @@ interface IUnpackConfig {
 	onSceneLoad?: (sceneJson: ISceneJson, configJson: IAppProject.Config | undefined) => void; // 场景首包加载完成回调
 	onProgress?: (progress: number) => void; // 场景加载进度回调
 	onComplete?: () => void; // 场景加载完成回调.
+	onError?: (error: Error) => void; // 场景分包加载失败回调
 }
 
 interface SourceData {
@@ -465,7 +466,7 @@ export class Package {
 			sceneJson.geometries = [];
 		}
 
-		const drawingInfo = App.project.getKey("drawing");
+		const drawingInfo: IAppProject.Drawing = App.project.getKey("drawing");
 		const sceneInfo = Object.assign(App.project.getKey("sceneInfo"), {
 			// 覆盖原zip包位置
 			zip: "",
@@ -481,7 +482,7 @@ export class Package {
 			});
 
 			// 标记
-			sceneZipData.push({ name: "drawingMark.txt", drawing: drawingInfo.markList });
+			sceneZipData.push({ name: "drawingMark.txt", drawing: JSON.stringify(drawingInfo.markList) });
 
 			// 图片信息(宽高信息等，以便于其他地方使用可计算标记左上距离百分比)
 			sceneZipData.push({ name: "drawingImgInfo.json", drawing: JSON.stringify(drawingInfo.imgInfo) });
@@ -813,6 +814,18 @@ export class Package {
 			}
 		);
 
+		const pending = this.callFunNum;
+		let failed = false;
+		const load = {
+			isActive: () => !failed && this.callFunNum === pending,
+			fail: (error: Error) => {
+				if (!load.isActive()) return;
+				failed = true;
+				if (unpackConfig.onError) unpackConfig.onError(error);
+				else console.error(error);
+			},
+		};
+
 		// map 存储 json 解析完成后执行的 function; key 为 uuid
 		const funcMap = new Map<string, Function>();
 
@@ -904,7 +917,7 @@ export class Package {
 
 				// 开始执行funcMap中的function
 				funcMap.forEach((func, uuid) => {
-					func.call(this, uuid, scene, uuid);
+					func.call(this, uuid, scene, uuid, load);
 				});
 			});
 		};
@@ -1064,8 +1077,10 @@ export class Package {
 	 * @param uuid
 	 * @param parent
 	 * @param rootGroupUuid
+	 * @param load 同一次场景加载共享的失败状态
 	 */
-	private unpackGroup(uuid: string, parent, rootGroupUuid) {
+	private unpackGroup(uuid: string, parent, rootGroupUuid, load: { isActive: () => boolean; fail: (error: Error) => void }) {
+		if (!load.isActive()) return;
 		// map 存储 json 解析完成后执行的 function; key 为 uuid
 		const funcMap = new Map<string, Function>();
 
@@ -1138,8 +1153,10 @@ export class Package {
 		};
 
 		const parse = json => {
+			if (!load.isActive()) return;
 			if (check(json.object, json)) {
 				this.loader.parse(json, group => {
+					if (!load.isActive()) return;
 					const bones: Bone[] = [];
 					group.getObjectsByProperty("type", "Bone", bones);
 					if (bones.length > 0) {
@@ -1160,7 +1177,7 @@ export class Package {
 
 					// 开始执行funcMap中的function
 					funcMap.forEach((func, uuid) => {
-						func.call(this, uuid, group, rootGroupUuid);
+						func.call(this, uuid, group, rootGroupUuid, load);
 					});
 				});
 			} else {
@@ -1172,8 +1189,12 @@ export class Package {
 		};
 
 		const getByNetwork = () => {
-			Package._fetch(`${this.prefix_url}/${uuid}.zip`, {
-				onSuccess: async zipRes => {
+			new Promise<Response>((resolve, reject) => {
+				Package._fetch(`${this.prefix_url}/${uuid}.zip`, { onSuccess: resolve, onError: reject });
+			})
+				.then(async zipRes => {
+					if (!load.isActive()) return;
+					if (!zipRes.ok) throw new Error(`HTTP ${zipRes.status}`);
 					const file = await zipRes.blob();
 					const AstralZip = await waitAstralZipConstructor();
 					let json: GroupJson;
@@ -1240,10 +1261,10 @@ export class Package {
 									if (/\.(env|ktx2)$/.test(fileName)) {
 										// 转换回贴图原始信息，存入map
 										const content = await readAstralZipArrayBuffer(res, fileName);
-										this.unGzipImage(fileName.replace("Textures/", ""), content);
+										if (load.isActive()) this.unGzipImage(fileName.replace("Textures/", ""), content);
 									} else {
 										const content = await readAstralZipText(res, fileName);
-										this.unGzipImage(fileName.replace("Textures/", ""), content);
+										if (load.isActive()) this.unGzipImage(fileName.replace("Textures/", ""), content);
 									}
 								} else if (/^Geometries\/geometries_\d*\.json$/.test(fileName)) {
 									const content = await readAstralZipText(res, fileName);
@@ -1255,9 +1276,11 @@ export class Package {
 						res.dispose();
 					}
 
+					if (!load.isActive()) return;
+					if (!json) throw new Error(`缺少 ${uuid}.json`);
 					unzipDone();
-				},
-			});
+				})
+				.catch(cause => load.fail(new Error(`场景分包 ${uuid}.zip 加载失败：${String(cause)}`)));
 		};
 
 		getByNetwork();

@@ -73,6 +73,11 @@
 
 		window.viewer.package.unpack({
 			url: sceneInfo.zip,
+			onError: error => {
+				notice.destroy();
+				window.$message?.error(t("scene.Failed to get scene data"));
+				console.error(error);
+			},
 			onSceneLoad: () => {
 				drawingInfo.value = App.project.getKey("drawing");
 			},
