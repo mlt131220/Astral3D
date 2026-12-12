@@ -1,8 +1,7 @@
 /**
  * 下载 Blob 二进制对象，并在触发下载后释放临时 URL。
- * @param {Blob} blob 待下载的二进制对象。
- * @param {string} filename 下载文件名，空值时使用 data.json。
- * @returns {void} 无返回值。
+ * @param blob - 用于创建临时 URL 的 Blob。
+ * @param filename - 建议保存的文件名，空值时使用 data.json。
  */
 export function downloadBlob(blob, filename) {
     const link = document.createElement('a');
@@ -19,18 +18,18 @@ export function downloadBlob(blob, filename) {
 }
 
 /**
- * 下载ArrayBuffer对象
- * @param buffer
- * @param filename
+ * 将缓冲区内容作为通用二进制文件下载。
+ * @param buffer - 要写入文件的 ArrayBuffer。
+ * @param filename - 建议保存的文件名，空值时使用 data.json。
  */
 export function saveArrayBuffer(buffer, filename) {
     downloadBlob(new Blob([buffer], {type: 'application/octet-stream'}), filename);
 }
 
 /**
- * 下载text文档
- * @param text
- * @param filename
+ * 触发浏览器下载纯文本文件。
+ * @param text - 写入文件的字符串。
+ * @param filename - 建议保存的文件名，空值时使用 data.json。
  */
 export function saveString(text, filename) {
     downloadBlob(new Blob([text], {type: 'text/plain'}), filename);

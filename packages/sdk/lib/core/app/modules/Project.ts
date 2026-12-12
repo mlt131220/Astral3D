@@ -10,6 +10,10 @@ import type {App} from "../App";
 import {useRemoveSignal, useAddSignal, useDispatchSignal} from '@/hooks';
 import {FPS_OPTIONS} from "@/constant";
 
+/**
+ * 创建新项目的默认设置，包含渲染、级联阴影、后处理、天气、场景信息和图纸状态。
+ * @returns 每次独立创建的项目配置，初始为未关联场景和图纸的 Web3D 项目。
+ */
 export const defaultProjectInfo = (): IAppProject.Info => ({
     // 项目运行是否启用xr
     xr: false,
@@ -203,10 +207,15 @@ export const defaultProjectInfo = (): IAppProject.Info => ({
 
 let drawingMarkDoneFn: null | ((type: "add" | "update", rect: IAppProject.DrawingMark) => void) = null;
 
+/** 保存当前项目设置，并将配置变化应用到视图、级联阴影和图纸标记。 */
 class Project {
     public app: App
     public info: IAppProject.Info;
 
+    /**
+     * 创建默认项目配置并监听 drawingMarkDone 信号。
+     * @param app - 提供视图和级联阴影实例的应用。
+     */
     constructor(app: App) {
         this.app = app;
 
@@ -217,18 +226,21 @@ class Project {
     }
 
     /**
-     * 获取配置
-     * @param {string} key 可以多层级，需用.分割，如a.b.c
+     * 按路径读取项目配置。
+     * @param key - 点分属性路径，例如 renderer.shadow.enabled。
+     * @returns 当前配置值，路径缺失时返回 undefined。
      */
     getKey(key: string): any {
         return getNestedProperty(this.info, key);
     }
 
     /**
-     * 设置配置项,配置变更自动执行相应处理
-     * @param {string} key 可以多层级，需用.分割，如a.b.c
-     * @param {unknown} value 配置项的值
-     * @param {boolean} executeAction 是否自动执行相应处理
+     * 写入项目配置。写入 renderer 下的配置时会将旧版 PCFSoftShadowMap 转换为 PCFShadowMap。
+     * @param key - 点分属性路径，中间对象须已存在。设置整个分组会替换原值。
+     * @param value - 要保存的值，替换整个分组时应提供完整配置。
+     * @param executeAction - 是否同步渲染器、级联阴影、后处理或天气，默认为 true。
+     * 已有视图时，更新 renderer 或 renderer.antialias 会重建渲染引擎。天气通知按 fog、rain、snow 分组触发。
+     * @throws 路径中的中间对象缺失时抛出 TypeError。
      */
     setKey(key: string, value: unknown,executeAction: boolean = true) {
         const keys = key.split(".");
@@ -332,7 +344,8 @@ class Project {
     }
 
     /**
-     * 设置图纸src
+     * 记录图纸来源并更新 CAD 标识。
+     * @param src - 图纸图片数据或文件路径，末段扩展名为小写 dxf 时识别为 CAD。
      */
     setDrawingSrc(src: string) {
         this.info.drawing.isCad = src.split(".").pop() === "dxf";
@@ -340,17 +353,18 @@ class Project {
     }
 
     /**
-     * 设置图纸图层显示隐藏
-     * @param layerName
-     * @param visible
+     * 修改图纸中一个已有图层的可见性。
+     * @param layerName - drawing.layers 中的图层名称。
+     * @param visible - true 显示，false 隐藏。
+     * @throws 图层不存在时抛出 TypeError。
      */
     setDrawingLayerVisible(layerName: string, visible: boolean) {
         this.info.drawing.layers[layerName].visible = visible;
     }
 
     /**
-     * 设置图纸所有图层显示隐藏
-     * @param visible
+     * 统一修改图纸中所有图层的可见性。
+     * @param visible - 是否显示全部图层。
      */
     setDrawingLayerAllVisible(visible: boolean) {
         for (let key in this.info.drawing.layers) {
@@ -359,9 +373,9 @@ class Project {
     }
 
     /**
-     * 图纸标记变更
-     * @param type
-     * @param rect
+     * 处理图纸标记绘制完成事件。
+     * @param type - add 追加标记，update 替换首个 modelUuid 相同的标记，未匹配时跳过。
+     * @param rect - 包含关联模型 UUID 的完整矩形标记。
      */
     drawingMarkListChange(type: "add" | "update", rect: IAppProject.DrawingMark) {
         switch (type) {
@@ -378,7 +392,7 @@ class Project {
     }
 
     /**
-     * 重置图纸配置,一般用于清除图纸状态
+     * 用默认图纸配置替换当前配置，清除来源、图层、标记和绘制状态。
      */
     resetDrawing() {
         this.info.drawing = defaultProjectInfo().drawing;
@@ -395,6 +409,7 @@ class Project {
     //     this.info.sceneInfo = sceneInfo;
     // }
 
+    /** 解除图纸标记完成事件的监听，保留项目配置。 */
     dispose() {
         if (drawingMarkDoneFn) {
             useRemoveSignal("drawingMarkDone", drawingMarkDoneFn);

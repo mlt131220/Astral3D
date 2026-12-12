@@ -30,6 +30,7 @@ type supportPass = Pass | OutlinePass | ShaderPass | UnrealBloomPass | BokehPass
 
 let _passConfigChangeFn: any = null;
 
+/** 按文件名共享颜色查找表的加载结果。尚未加载完成的内置条目为 `null`。 */
 export const LUTEffectMap = {
     'Bourbon 64.CUBE': null,
     'Chemical 168.CUBE': null,
@@ -42,15 +43,20 @@ export const LUTEffectMap = {
     'NightLUT.png': null
 };
 
+/** 管理视口的后处理合成器、选中轮廓和项目启用的效果通道。 */
 export class Effect {
     private viewer: Viewer;
 
     composer: EffectComposer | undefined;
     outlinePass: OutlinePass | undefined;
 
-    // 其他可动态配置的通道
+    /** 各实例按效果名称共享的可配置通道缓存，不含基础渲染、轮廓和伽马校正通道。 */
     static PassMap = new Map<string, supportPass>();
 
+    /**
+     * 订阅后处理通道配置变更。渲染器就绪后可调用 `createComposer` 创建合成器。
+     * @param viewer - 提供渲染器、场景、相机及容器尺寸的视口。
+     */
     constructor(viewer: Viewer) {
         this.viewer = viewer;
 
@@ -58,10 +64,15 @@ export class Effect {
         useAddSignal("effectPassConfigChange", _passConfigChangeFn)
     }
 
+    /**
+     * 读取项目中的后处理总开关。
+     * @returns `effect.enabled` 的当前值，独立于合成器的创建状态。
+     */
     get enabled() {
         return App.project.getKey("effect.enabled");
     }
 
+    /** 释放旧合成器，按视口尺寸创建基础渲染、轮廓和伽马校正通道，再追加项目启用的效果通道。 */
     createComposer() {
         if (this.composer) {
             this.clear();
@@ -133,7 +144,8 @@ export class Effect {
     }
 
     /**
-     * FXAA 抗锯齿通道
+     * 首次访问时按视口尺寸与渲染器像素比设置 FXAA 抗锯齿分辨率。
+     * @returns 缓存的抗锯齿通道。尚无缓存且渲染器不可用时返回 `null`。
      */
     get FXAA(): ShaderPass | null {
         if (Effect.PassMap.has("FXAA")) {
@@ -157,7 +169,8 @@ export class Effect {
     }
 
     /**
-     * UnrealBloom 仿UE辉光
+     * 按项目中的阈值、强度和半径创建辉光效果，后续访问复用缓存。
+     * @returns 辉光通道，默认强度为 1，阈值和半径默认为 0。
      */
     get UnrealBloom(): UnrealBloomPass {
         if (Effect.PassMap.has("UnrealBloom")) {
@@ -177,7 +190,8 @@ export class Effect {
     }
 
     /**
-     * Bokeh 变焦,背景虚化（焦外成像）
+     * 首次访问时用当前场景和视口相机创建景深效果。
+     * @returns 使用项目焦距、光圈和最大模糊量配置的景深通道。
      */
     get Bokeh(): BokehPass {
         if (Effect.PassMap.has("Bokeh")) {
@@ -198,8 +212,8 @@ export class Effect {
     }
 
     /**
-     * Pixelate 像素风
-     * @description 渲染时会受场景背景影响，纯色背景才有最佳渲染效果
+     * 获取或创建像素化效果，按法线和深度差异突出物体边缘。
+     * @returns 像素化通道，未设置像素块大小时使用 6 像素。
      */
     get Pixelate(): RenderPixelatedPass {
         if (Effect.PassMap.has("Pixelate")) {
@@ -219,7 +233,8 @@ export class Effect {
     }
 
     /**
-     * Halftone 半色调
+     * 首次访问时按项目配置创建半色调网点效果。
+     * @returns 缓存的半色调通道。
      */
     get Halftone(): HalftonePass {
         if (Effect.PassMap.has("Halftone")) {
@@ -236,7 +251,8 @@ export class Effect {
     }
 
     /**
-     * LUT 颜色滤镜
+     * 首次访问时启动颜色查找表的异步加载。当前选用的表加载成功后触发重绘。
+     * @returns 立即可用的滤镜通道，`render` 在对应查找表就绪后启用该通道并设置纹理。
      */
     get LUT(): LUTPass {
         if (Effect.PassMap.has("LUT")) {
@@ -304,7 +320,8 @@ export class Effect {
     }
 
     /**
-     * 运动残影
+     * 首次访问时按项目中的衰减系数创建运动残影效果。
+     * @returns 缓存的运动残影通道。
      */
     get Afterimage():AfterimagePass{
         if (Effect.PassMap.has("Afterimage")) {
@@ -321,9 +338,9 @@ export class Effect {
     }
 
     /**
-     * 通道配置变更
-     * @param name 通道名
-     * @param config 新配置
+     * 根据配置更新轮廓或增删、调整其他通道并触发重绘。首次启用通道时从项目读取初始参数。
+     * @param name - 效果名称，例如 `Outline`、`Pixelate` 或 `LUT`。
+     * @param config - 通道参数。除轮廓外，`enabled` 缺失或为假时从合成器和缓存移除对应通道。
      */
     handlePassConfigChange(name: string, config) {
         // App.project.setKey(`effect.${name}`, config);
@@ -405,7 +422,10 @@ export class Effect {
     }
 
     /**
-     * 处理通道值
+     * 将编辑器中的轮廓颜色和半色调旋转角转换为通道使用的值。
+     * @param key - 通道参数名，如 `visibleEdgeColor` 或 `rotateR`。
+     * @param value - 参数原值，旋转角以度为单位。
+     * @returns 轮廓颜色返回颜色对象，红绿蓝分量的旋转角返回弧度，其余值原样返回。
      */
     getPassConfigValue(key: string, value: any) {
         if (["visibleEdgeColor", "hiddenEdgeColor"].includes(key)) {
@@ -419,6 +439,10 @@ export class Effect {
         return value;
     }
 
+    /**
+     * 后处理已开启且合成器存在时渲染一帧。当前查找表未就绪时暂时禁用 LUT 通道。
+     * @param deltaTime - 传给合成器的帧间隔，单位为秒。
+     */
     render(deltaTime: number) {
         if (!this.enabled || !this.composer) return;
 
@@ -435,6 +459,7 @@ export class Effect {
         this.composer.render(deltaTime);
     }
 
+    /** 逆序释放并移除合成器中的通道，再释放合成器。共享的 `PassMap` 和查找表缓存仍保留。 */
     clear() {
         if (this.composer) {
             for (let i = this.composer.passes.length; i > 0; i--) {
@@ -446,6 +471,7 @@ export class Effect {
         }
     }
 
+    /** 清理合成器并置空模块保存的配置变更回调引用，当前未取消信号订阅。 */
     dispose() {
         this.clear();
 

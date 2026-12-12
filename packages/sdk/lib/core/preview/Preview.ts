@@ -45,6 +45,7 @@ CameraControls.install({
     }
 });
 
+/** 使用独立的场景、相机和渲染循环预览单项资源，支持模型、材质、贴图、标牌和环境贴图。 */
 export default class Preview extends THREE.EventDispatcher<PreviewerEventMap>  {
     public _container: HTMLElement;
     public options: IPreviewSetting;
@@ -58,6 +59,10 @@ export default class Preview extends THREE.EventDispatcher<PreviewerEventMap>  {
     private resizeObserver: ResizeObserver | null = null;
     private resize: () => void;
 
+    /**
+     * 创建并挂载 WebGL 画布和 CSS3D 图层，启动渲染循环并监听容器尺寸。环境贴图异步加载。
+     * @param options - 预览配置。省略 `container` 时自动创建容器，省略 `hdr` 时不加载初始环境。
+     */
     constructor(options: IPreviewSetting) {
         super();
 
@@ -84,10 +89,18 @@ export default class Preview extends THREE.EventDispatcher<PreviewerEventMap>  {
         this.resize();
     }
 
+    /**
+     * 读取当前预览容器。
+     * @returns 挂载 WebGL 画布并用于测量预览尺寸的元素。
+     */
     get container(): HTMLElement {
         return this._container;
     }
 
+    /**
+     * 把 WebGL 画布移到新容器并重新监听尺寸，CSS3D 图层仍留在原容器中。
+     * @param container - 接收画布的新元素。
+     */
     set container(container: HTMLElement) {
         this._container.removeChild(this.renderer.domElement);
 
@@ -103,6 +116,10 @@ export default class Preview extends THREE.EventDispatcher<PreviewerEventMap>  {
         this.resize = this.onResize();
     }
 
+    /**
+     * 按当前容器尺寸创建预览用的场景、透视相机和渲染器。
+     * @returns 新建的相机、场景、WebGL 渲染器和 CSS3D 渲染器，尚未挂载到容器。
+     */
     basicCreation(){
         const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100 * 1000);
         camera.name = "Camera";
@@ -141,7 +158,8 @@ export default class Preview extends THREE.EventDispatcher<PreviewerEventMap>  {
     }
 
     /**
-     * 初始化功能模块
+     * 为当前相机和画布创建控制器，向预览场景添加粒子组。
+     * @returns 新建的相机控制器和粒子系统。
      */
     initModules():PreviewerModules {
         const controls = new CameraControls(this.camera,this.renderer.domElement);
@@ -155,7 +173,8 @@ export default class Preview extends THREE.EventDispatcher<PreviewerEventMap>  {
     }
 
     /**
-     * 加载默认环境和背景
+     * 异步加载 `options.hdr` 对应的环境贴图并重绘。未配置地址时直接返回，不触发回调。
+     * @param options - `setBg` 默认同时设置背景，`extension` 默认从地址推断。成功重绘后调用 `onLoad`，加载失败时调用 `onError`。
      */
     loadEnv(
         options?:{
@@ -184,7 +203,10 @@ export default class Preview extends THREE.EventDispatcher<PreviewerEventMap>  {
     }
 
     /**
-     * 加载预览项
+     * 先清空普通场景对象，再加载资源。模型、材质球、贴图平面和标牌加入场景后自动聚焦，HDR 替换环境和背景。
+     * @param fileOrUrl - 本地资源文件或可访问的资源地址。材质使用 ZIP 包。
+     * @param type - 预览类型，默认为 `Model`，还支持 `Material`、`Texture`、`Billboard` 和 `HDR`。
+     * @returns 成功时解析为预览对象或环境纹理的 Promise。标牌无需等待图片加载完成。类型不支持或加载器报告错误时拒绝。
      */
     load(fileOrUrl:string | File,type:string = "Model") {
         return new Promise(async (resolve, reject) => {
@@ -323,7 +345,8 @@ export default class Preview extends THREE.EventDispatcher<PreviewerEventMap>  {
     }
 
     /**
-     * 监听视窗变化（节流）
+     * 监听容器尺寸变化，以 16 毫秒的间隔合并更新相机投影和 WebGL 画布尺寸。
+     * @returns 可立即调用的尺寸同步函数。
      */
     onResize(){
         const resize = () => {
@@ -347,7 +370,7 @@ export default class Preview extends THREE.EventDispatcher<PreviewerEventMap>  {
     }
 
     /**
-     * 清空场景
+     * 移除预览场景中未标记 `ignore` 的直接子对象并重绘。保留环境和背景，不释放移除对象的资源。
      */
     clear(){
         for(let i = this.scene.children.length - 1; i >= 0; i--){
@@ -360,6 +383,7 @@ export default class Preview extends THREE.EventDispatcher<PreviewerEventMap>  {
         this.render();
     }
 
+    /** 读取帧间隔，更新相机控制器和粒子系统后绘制当前帧。 */
     animate(){
         this.timer.update();
 
@@ -372,6 +396,7 @@ export default class Preview extends THREE.EventDispatcher<PreviewerEventMap>  {
         this.render();
     }
 
+    /** 依次渲染 WebGL 和 CSS3D 图层，在绘制前后分别派发 `beforeRender` 和 `afterRender`。 */
     render(){
         this.dispatchEvent({type: 'beforeRender'});
 
@@ -387,7 +412,8 @@ export default class Preview extends THREE.EventDispatcher<PreviewerEventMap>  {
     }
 
     /**
-     * 销毁
+     * 停止尺寸监听和动画循环，释放控制器、粒子系统和 WebGL 渲染器，清空环境并移除画布。
+     * CSS3D 图层仍留在挂载容器中。
      */
     dispose() {
         this.resizeObserver?.unobserve(this._container);
@@ -428,9 +454,11 @@ export default class Preview extends THREE.EventDispatcher<PreviewerEventMap>  {
     /* -----------------暂时放在Preview下的工具方法-------------------- */
 
     /**
-     * 添加粒子
-     * @emitter 粒子发射器
-     * @body 粒子主体
+     * 将发射器注册到精灵粒子系统，并把包装后的粒子对象加入预览场景。
+     * @param emitter - 驱动粒子发射的实例。
+     * @param body - 按粒子对象 UUID 缓存的精灵或网格。
+     * @param name - 粒子对象名称，默认为 `Particles`。
+     * @returns 已加入预览场景的粒子对象。
      */
     addParticle(emitter: Emitter, body: THREE.Sprite | THREE.Mesh, name: string = "Particles") {
         const particleEmitter = new ParticleEmitter(emitter);
@@ -446,8 +474,8 @@ export default class Preview extends THREE.EventDispatcher<PreviewerEventMap>  {
     }
 
     /**
-     * 获取画布的截屏图片
-     * @returns Promise<HTMLImageElement> 截屏的图片对象
+     * 重绘并截取 WebGL 画布，不包含 CSS3D 图层。使用完图片后由调用方释放 `image.src` 对应的对象 URL。
+     * @returns 设置图片地址后即解析的 Promise，不等待图片解码。画布未生成图像数据时拒绝。
      */
     getViewportImage() {
         return new Promise<HTMLImageElement>((resolve, rejcet) => {

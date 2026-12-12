@@ -119,9 +119,14 @@ interface GroupJson {
 	};
 }
 
+/** 通过 viewer.package 读写当前视口的场景分包。一次任务的资源索引、进度和解包状态由实例持有。 */
 export class Package {
 	protected viewer: Viewer;
-	// 控制fetch并发
+	/**
+	 * 将分包请求加入共享队列，最多同时发起 10 个请求，默认不设超时。
+	 * @param url - 已拼接资源前缀与分包名的 ZIP 地址。
+	 * @param options - 需传入请求选项，通过 onSuccess 获取响应，通过 onError 接收请求错误。
+	 */
 	static _fetch = fetchController(10, false);
 
 	private totalSize: number = 0; // 总包体大小
@@ -143,6 +148,10 @@ export class Package {
 	private callFunNum: { value: number };
 	private skeletonClass: PackageSkeleton;
 
+	/**
+	 * 为当前视口创建分包索引和对象加载器，允许跨包引用暂未加载的骨骼。
+	 * @param viewer - 提供场景、相机、控制器和资源请求基础地址的视口。
+	 */
 	constructor(viewer: Viewer) {
 		this.viewer = viewer;
 
@@ -174,11 +183,12 @@ export class Package {
 
 	/*  -------------------------------------------- 切片打包 ---------------------------------------------------   */
 	/**
-	 * 处理 image json
-	 * @param imageJson
-	 * @param zipData 存储待压缩数据
-	 * @param ktx2SourceData GLTF/KTX2 导入阶段保留的原始 KTX2 二进制
-	 * @returns {string} 返回贴图存储文件名称
+	 * 将图像写入待压缩列表，优先保留导入时的 KTX2 原始数据。
+	 * @param imageJson - 含 UUID 和图像地址或像素数据的图像记录。
+	 * @param zipData - 当前分包的文件列表，方法会向末尾追加一项。
+	 * @param ktx2SourceData - 导入时保留的 KTX2 二进制，存在时优先于 imageJson.url。
+	 * @returns 供场景 JSON 引用的包内文件名，数值型像素数据使用 .env 后缀。
+	 * @throws 缺少原始 KTX2 数据且无法从图像记录取得像素类型时抛出错误。
 	 */
 	handleImage(imageJson: ITHREEScene.ImageJSON, zipData: SourceData[], ktx2SourceData?: ITHREEScene.KTX2SourceData): string {
 		if (ktx2SourceData?.buffer instanceof ArrayBuffer) {
@@ -299,10 +309,10 @@ export class Package {
 	}
 
 	/**
-	 * 处理 mesh json
-	 * @param mesh 当前 Mesh 对象
-	 * @param json group json
-	 * @param zipData 存储待压缩数据
+	 * 序列化节点并追加到父级记录，按 UUID 跨包去重几何体、图像、纹理、材质和骨架。
+	 * @param mesh - 待序列化的网格，交错顶点属性只在序列化期间被临时替换。
+	 * @param json - 当前场景或分组的 JSON，原地补充资源表和子节点。
+	 * @param zipData - 当前压缩包的文件列表，新增的图像会写入此处。
 	 */
 	handleMesh(mesh: Mesh, json: ITHREEScene.SceneJSON, zipData: SourceData[]) {
 		const meshJson: any = this.serializeMeshJSON(mesh);
@@ -393,10 +403,11 @@ export class Package {
 	}
 
 	/**
-	 * 按 group 分组各打包为1个zip文件
-	 * @param {IPackConfig} packConfig
-	 * @remarks 首包保存scene基本信息 和 图纸信息 及 基础配置
-	 * @remarks 前面已打包的几何数据和材质贴图不会再次打包
+	 * 先上传包含场景、相机、脚本、配置和可选图纸的首包，再按分组顺序逐包上传。
+	 * @param packConfig - name 指定首包名，layer 指定拆分深度，省略或为 0 时拆到最深层。
+	 * 每个 ZIP 文件交给 zipUploadFun 上传，onProgress 接收分组进度，onComplete 接收最终统计。
+	 * @returns 所有上传完成后返回首包上传结果 firstUploadResult、压缩文件总字节数 totalSize 和含首包的文件数 totalZipNumber。
+	 * @throws 压缩或上传失败会拒绝 Promise，已经上传的文件不会自动回滚。
 	 */
 	async pack(packConfig: IPackConfig) {
 		packConfig.layer = packConfig.layer || 0;
@@ -754,8 +765,10 @@ export class Package {
 	}
 
 	/**
-	 * 从首包开始解包
-	 * @param {IUnpackConfig} unpackConfig
+	 * 从首包恢复场景并按引用加载分组，完成后安装场景脚本并派发 loaded 事件。仅加载可信场景包。
+	 * @param unpackConfig - url 会拼接到视口请求基础地址。onSceneLoad 接收首包场景和配置，
+	 * onProgress 接收进度，onComplete 表示全部分包加载完成，onError 接收分包加载失败的错误。
+	 * @remarks 方法立即返回，首包回调触发时部分子节点可能仍未加载。
 	 */
 	public unpack(unpackConfig: IUnpackConfig) {
 		unpackConfig.onProgress && unpackConfig.onProgress(0);
@@ -1287,7 +1300,7 @@ export class Package {
 	}
 
 	/**
-	 * 销毁此类
+	 * 清空打包索引与解包缓存，释放加载器、骨架处理器和视口引用。视口本身仍可用，此实例不可再复用。
 	 */
 	dispose() {
 		// 1. 清空所有数组

@@ -12,13 +12,28 @@ import {
 	Vector4
 } from 'three';
 
+/** 对贝塞尔曲面分块采样生成茶壶几何，可独立选择壶底、壶盖和壶身。 */
 class TeapotGeometry extends BufferGeometry {
 	private _parameters: { size: number; bottom: boolean; lid: boolean; blinn: boolean; body: boolean; fitLid: boolean; segments: number };
 
+	/**
+	 * 读取构造时保存的原始参数。直接修改其中的值不会重新生成顶点。
+	 * @returns 当前几何持有的参数对象，包含取整前的 segments。
+	 */
 	get parameters(): { size: number; bottom: boolean; lid: boolean; blinn: boolean; body: boolean; fitLid: boolean; segments: number } {
 		return this._parameters;
 	}
 
+	/**
+	 * 按选定部件生成索引、顶点、法线和纹理坐标，壶体竖直方向为 Y 轴。
+	 * @param size - 完整茶壶高度的一半，默认 50 个场景单位。
+	 * @param segments - 每块曲面每边的分段数，默认 10，向下取整且最少为 2。
+	 * @param bottom - 是否包含壶底，默认包含。
+	 * @param lid - 是否包含壶盖，默认包含。
+	 * @param body - 是否包含壶身、壶嘴和把手，默认包含。
+	 * @param fitLid - 是否横向放大壶盖以贴合壶口，默认开启。
+	 * @param blinn - 默认使用 Blinn 调整过的比例。关闭时沿高度方向恢复原始比例后再按 size 缩放。
+	 */
 	constructor( size = 50, segments = 10, bottom = true, lid = true, body = true, fitLid = true, blinn = true ) {
 
 		// 32 * 4 * 4 Bezier spline patches
@@ -674,6 +689,11 @@ class TeapotGeometry extends BufferGeometry {
 		this.computeBoundingSphere();
 	}
 
+	/**
+	 * 将源几何的缓冲数据及构造参数复制到当前实例。
+	 * @param source - 提供几何数据和 parameters 的茶壶几何。
+	 * @returns 当前实例，其参数对象与源对象相互独立。
+	 */
 	copy( source ) {
 		super.copy( source );
 
@@ -682,6 +702,11 @@ class TeapotGeometry extends BufferGeometry {
 		return this;
 	}
 
+	/**
+	 * 按序列化参数重新计算茶壶曲面。
+	 * @param data - 包含 size、segments、部件开关和比例选项的几何记录。
+	 * @returns 按记录构建的新几何，未提供的字段使用构造器默认值。
+	 */
 	static fromJSON(data) {
 		return new TeapotGeometry(data.size, data.segments, data.bottom, data.lid, data.body, data.fitLid, data.blinn);
 	}

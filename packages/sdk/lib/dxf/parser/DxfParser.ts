@@ -168,13 +168,21 @@ function registerDefaultEntityHandlers(dxfParser: DxfParser) {
     dxfParser.registerEntityHandler(Vertex);
 }
 
+/** 解析文本 DXF 的头部、块、实体和表，可按实体名称扩展解析器。 */
 export default class DxfParser {
     private _entityHandlers = {} as Record<EntityName, IGeometry>;
 
+    /** 创建独立的实体处理器表并注册线、圆、文字、块引用等内置处理器。 */
     constructor() {
         registerDefaultEntityHandlers(this);
     }
 
+    /**
+     * 同步解析 DXF 文本。处理可读流请调用 parseStream。
+     * @param source - 完整的 DXF 文本。传入流等非字符串值时会记录错误。
+     * @returns 解析出的图纸对象。空文本返回空对象，非字符串输入返回 null。
+     * @throws 输入意外结束或点坐标组码不符合预期时可能抛出解析错误。
+     */
     public parse(source: string | Readable) {
         if (typeof source === 'string') {
             return this._parse(source);
@@ -184,15 +192,30 @@ export default class DxfParser {
         }
     }
 
+    /**
+     * 注册新的实体解析器，覆盖相同 ForEntityName 对应的旧实例。
+     * @param handlerType - 可无参构造的实体处理器类，实例提供实体名和解析方法。
+     */
     public registerEntityHandler(handlerType: new () => IGeometry) {
         const instance = new handlerType();
         this._entityHandlers[instance.ForEntityName] = instance;
     }
 
+    /**
+     * 以字符串形式调用同步解析入口。
+     * @param source - 包含 DXF 组码和值的完整文本。
+     * @returns 与 parse 处理同一输入时相同的图纸记录。
+     * @throws 格式错误时透传底层扫描和实体解析错误。
+     */
     public parseSync(source: string) {
         return this.parse(source);
     }
 
+    /**
+     * 将可读流的所有数据块拼接成字符串，收到 end 事件后一次性解析。
+     * @param stream - 提供 DXF 文本的 Node.js 可读流。
+     * @returns 解析成功时交付图纸对象的 Promise，流或解析过程报错时拒绝。
+     */
     public parseStream(stream: Readable) {
         let dxfString = "";
         const self = this;

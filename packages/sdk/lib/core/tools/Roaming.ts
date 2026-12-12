@@ -2,7 +2,7 @@
  * @author ErSan
  * @email  mlt131220@163.com
  * @date   2024/08/28
- * @description 漫游类，使用BVH检测碰撞,人物模型必须包含动画：Enter,Idle, Walking, WalkingBackward,Jumping
+ * @description 角色漫游与场景碰撞检测
  */
 import * as THREE from 'three';
 import CameraControls from 'camera-controls';
@@ -20,6 +20,10 @@ import {TYPED_ARRAYS} from "@/constant";
 
 let keyDownFn, keyUpFn;
 
+/**
+ * 使用胶囊体和场景 BVH 处理角色碰撞，并让视口相机跟随角色。
+ * 在场景几何就绪后调用 generateColliderEnvironment，等待碰撞环境生成再开始漫游。
+ */
 class Roaming {
     private viewer: Viewer;
     private controls: CameraControls;
@@ -54,6 +58,10 @@ class Roaming {
     private generateMeshBVHWorker: GenerateMeshBVHWorker;
     private personStatus: RoamingStatus | null = null;
 
+    /**
+     * 创建漫游组和后台计算线程，注册窗口键盘监听并发起角色加载。
+     * @param viewer - 负责显示角色并提供场景、相机和控制器的视口。
+     */
     constructor(viewer: Viewer) {
         this.viewer = viewer;
         this.controls = viewer.modules.controls;
@@ -75,6 +83,10 @@ class Roaming {
         this.addPlayer();
     }
 
+    /**
+     * 漫游中处理 WASD 移动、Shift 冲刺、空格跳跃及 V 键视角切换，忽略自动重复事件。
+     * @param e - 窗口的 keydown 事件，按物理键码 code 识别按键。
+     */
     keyDown(e: KeyboardEvent) {
         if (!this.isRoaming || e.repeat) return;
 
@@ -133,6 +145,10 @@ class Roaming {
         }
     }
 
+    /**
+     * 释放移动方向或结束冲刺，并通知角色动画状态机。
+     * @param e - 漫游期间窗口收到的 keyup 事件。
+     */
     keyUp(e: KeyboardEvent) {
         if (!this.isRoaming || e.repeat) return;
 
@@ -161,7 +177,7 @@ class Roaming {
         }
     }
 
-    // 添加漫游所需人物模型
+    /** 向漫游组添加隐藏的碰撞代理并加载人物。构造器已调用此方法，换角色时只需调用 reloadPerson。 */
     addPlayer(){
         // 几何圆柱体 用于碰撞检测
         const cylinder = new THREE.Mesh(
@@ -184,7 +200,8 @@ class Roaming {
     }
 
     /**
-     * 重置漫游人物模型
+     * 按 roamingCharacter 配置从本地缓存或内置 GLB 加载角色，解析成功后替换旧模型和动画状态机。
+     * @returns 加载器创建并发起缓存查询后即完成的 Promise，此时 person 可能仍未赋值。
      */
     async reloadPerson() {
         // 加载人物模型glb
@@ -230,7 +247,11 @@ class Roaming {
         })
     }
 
-    // 生成碰撞器环境
+    /**
+     * 合并当前可见且未忽略的场景几何，按世界变换构建 BVH，并将隐藏碰撞网格加入漫游组。
+     * 生成完成后会释放工作线程，碰撞几何不会随场景编辑自动更新。
+     * @returns 碰撞网格就绪时以空字符串兑现的 Promise。合并线程报告错误时拒绝。
+     */
     generateColliderEnvironment() {
         let mergedGeometry:any;
 
@@ -358,7 +379,7 @@ class Roaming {
         return generateMergedGeometry();
     }
 
-    // 重置人物位置
+    /** 清空速度，将碰撞代理移至 playerInitPos，启动待机动作并按当前人称重设相机距离和目标。 */
     resetPlayer() {
         const player = this.player as THREE.Mesh;
 
@@ -377,7 +398,7 @@ class Roaming {
         this.controls.update(0.016);
     }
 
-    // 进入漫游
+    /** 显示漫游组、更新场景包围盒并重置角色。已在漫游时直接返回。 */
     startRoaming() {
         if (this.isRoaming) return;
 
@@ -390,7 +411,11 @@ class Roaming {
         this.isRoaming = true;
     }
 
-    // 退出漫游
+    /**
+     * 隐藏漫游组并停止角色动作，解除漫游相机的距离限制，向给定视角过渡。
+     * @param lastRoadCameraPos - 退出后的相机位置，默认为 (1, 1, 1)。
+     * @param lastRoadCameraTarget - 退出后的观察目标，默认为原点。
+     */
     exitRoaming(lastRoadCameraPos = new THREE.Vector3(1, 1, 1), lastRoadCameraTarget = new THREE.Vector3()) {
         this.group.visible = false;
 
@@ -410,6 +435,11 @@ class Roaming {
         useDispatchSignal("sceneGraphChanged");
     }
 
+    /**
+     * 推进角色移动、重力、碰撞和动画并更新跟随相机。应仅在漫游开启时逐帧调用。
+     * 角色低于场景包围盒底部超过 15 个场景单位时，于下一帧重置。
+     * @param delta - 距上次更新的时间，单位为秒。传入 0 时跳过更新。
+     */
     render(delta: number) {
         if (!delta) return;
 
@@ -554,6 +584,7 @@ class Roaming {
         this.personStatus?.update(delta);
     }
 
+    /** 注销窗口键盘监听，向 App 请求移除漫游组并停止角色动作。相机复位需单独调用 exitRoaming。 */
     dispose() {
         window.removeEventListener('keydown', keyDownFn);
         window.removeEventListener('keyup', keyUpFn);

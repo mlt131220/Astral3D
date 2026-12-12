@@ -4,6 +4,7 @@ import App from "@/core/app/App.ts";
 import type { IFCModel } from "web-ifc-three/IFC/components/IFCModel";
 import * as THREE from "three";
 
+/** 处理场景拾取，管理普通对象的选中状态和 IFC 构件的高亮及属性展示。 */
 class Selector {
 	public lastIsIFC = false; // 上一次选中的是否是IFC模型
 	public lastIFCModelID :number | null = null; // 上一次选中的IFC模型ID
@@ -16,6 +17,7 @@ class Selector {
 		depthTest: false,
 	});
 
+	/** 订阅拾取、对象移除和变更信号。拾取时优先处理首个交点，普通对象优先选择其代理目标。 */
 	constructor() {
 		useAddSignal("objectRemoved", (object: THREE.Object3D) => {
 			if (this.ifcModel?.isAncestor(object)) this.clearIFCSelection();
@@ -81,6 +83,10 @@ class Selector {
 		}
 	}
 
+	/**
+	 * 清除 IFC 高亮并使在途属性查询失效。选中对象变化时通知监听器更新选择和场景树。
+	 * @param object - 要写入 App.selected 的对象，null 表示取消选择。
+	 */
 	select(object:THREE.Object3D | null) {
 		this.clearIFCSelection();
 
@@ -92,6 +98,7 @@ class Selector {
 		useDispatchSignal("sceneGraphChanged");
 	}
 
+	/** 取消普通对象选择，同时清除 IFC 构件高亮和属性展示。 */
 	deselect() {
 		this.select(null);
 	}

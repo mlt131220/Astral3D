@@ -10,6 +10,7 @@ export interface MeasureEventMap{
     complete: {object: THREE.Group};
 }
 
+/** 测量方式。距离按折线分段显示，面积按顶点围成的区域计算，角度以第二个点为顶点。 */
 export enum MeasureMode {
     Distance = "Distance",
     Area = "Area",
@@ -19,7 +20,11 @@ export enum MeasureMode {
 let pdFn, pmFn, puFn, kdFn;
 
 /**
- * Measure class
+ * 在视口拾取三维点，绘制距离、面积或夹角标注，并允许拖动已绘制的点。
+ * 长度和面积直接使用场景坐标计算，只有每个场景单位对应一米时才与默认单位标签相符。
+ * @example
+ * const measure = new Measure(viewer, MeasureMode.Angle);
+ * measure.open();
  */
 class Measure extends THREE.EventDispatcher<MeasureEventMap>{
     static LINE_MATERIAL = new THREE.LineBasicMaterial({
@@ -67,6 +72,11 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
     // 当前测绘内容组
     protected group: THREE.Group;
 
+    /**
+     * 向场景添加测量结果组，并把当前实例交给视口的拖拽控制器。
+     * @param viewer - 已初始化渲染器与拖拽模块的视口。
+     * @param mode - 初始测量方式，默认测量距离。
+     */
     constructor(viewer:Viewer, mode: MeasureMode = MeasureMode.Distance) {
         super();
 
@@ -86,14 +96,23 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
         this.viewer.modules.dragControl.setMeasureInstance(this);
     }
 
+    /**
+     * 获取用于设置测量光标的渲染元素。
+     * @returns 当前 Viewer 渲染器的 DOM 画布。
+     */
     get domElement(): HTMLCanvasElement{
         return this.viewer.renderer.domElement;
     }
 
+    /**
+     * 获取绑定指针监听的画布。
+     * @returns 与 domElement 相同的 HTMLCanvasElement。
+     */
     get canvas(): HTMLCanvasElement {
         return this.domElement as HTMLCanvasElement;
     }
 
+    /** 为画布注册按下、移动和释放事件，并监听窗口按键。open 会调用此方法，避免重复绑定。 */
     addEvent() {
         pdFn = this.mousedown.bind(this);
         this.canvas.addEventListener("pointerdown", pdFn);
@@ -105,6 +124,7 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
         window.addEventListener("keydown", kdFn);
     }
 
+    /** 注销本次测量使用的指针和键盘监听，保留已有图形与标注。 */
     removeEvent() {
         this.canvas.removeEventListener("pointerdown", pdFn);
         pdFn = undefined;
@@ -116,7 +136,10 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
         kdFn = undefined;
     }
 
-    // 开始测量
+    /**
+     * 开始一组新测量，保留之前的结果，暂停拖拽控制并显示十字光标。
+     * 左键取点，右键或 Enter 结束。角度模式取满三点后自动结束。
+     */
     open() {
         this.addEvent();
 
@@ -151,7 +174,10 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
         this.viewer.modules.dragControl.dragControls.enabled = false;
     }
 
-    // 重绘
+    /**
+     * 从已有结果组恢复测量方式及其他顶点，进入单点拖拽重绘状态。
+     * @param point - 属于该结果组的测量标记，其 userData 包含点坐标和索引。
+     */
     redraw(point: THREE.Sprite) {
         // 当次绘制点
         this.pointArray = [];
@@ -190,7 +216,8 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
     }
 
     /**
-     * 结束测量,清空所有结果
+     * 注销监听，移除临时图形、所有结果和可拖拽标记，并将工具标记为关闭。
+     * 清空过程中保留场景中的空测量组。
      */
     clear() {
         this.removeEvent();
@@ -225,7 +252,9 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
     }
 
     /**
-     * 新版本threejs中，BufferGeometry.setFromPoints方法不在支持添加点位置，需要手动设置顶点属性
+     * 按点的当前数量重新分配并替换 position 缓冲属性。
+     * @param geo - 要原地更新的线段或面几何，其索引保持不变。
+     * @param points - 按绘制顺序排列的坐标，每个点写入三个浮点数。
      */
     setFromPoints(geo: THREE.BufferGeometry, points: THREE.Vector3[]){
         const position:number[] = [];
@@ -239,7 +268,7 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
     }
 
     /**
-     * 初始化点标记材料
+     * 加载标记贴图并创建后续标记共用的精灵材质，关闭深度测试、深度写入和距离衰减。
      */
     initPointMarkerMaterial() {
         const markerTexture = new THREE.TextureLoader().load(Measure.MARKER_TEXTURE);
@@ -253,7 +282,11 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
         });
     }
 
-    // 创建点标记
+    /**
+     * 创建带当前测量方式的点标记，首次使用时自动初始化材质。
+     * @param position - 标记的初始位置，省略时位于原点。
+     * @returns 尚未加入场景或拖拽控制器的精灵。
+     */
     createPointMarker(position?: THREE.Vector3): THREE.Sprite {
         if (!this.spriteMaterial) {
             this.initPointMarkerMaterial();
@@ -305,7 +338,7 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
         return obj;
     }
 
-    // 清除临时信息
+    /** 从主场景移除临时点、预览线和临时标签，再清空对应引用。 */
     clearTemp() {
         this.tempPointMarker && this.scene.remove(this.tempPointMarker);
         this.tempLine && this.scene.remove(this.tempLine as THREE.Object3D);
@@ -315,7 +348,10 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
         this.tempLabel = undefined;
     }
 
-    // 完成绘制，不清空结果
+    /**
+     * 结束本组测量并恢复拖拽。距离少于两点、面积或角度少于三点时移除本组。
+     * 只要本次绘制尚未结束，就会触发 complete 事件，即使事件中的组因点数不足已被移除。
+     */
     complete() {
         if (this.isCompleted) return;
 
@@ -402,7 +438,7 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
         this.dispatchEvent({type:"complete",object:this.group})
     }
 
-    // 清除当前group label
+    /** 仅移除当前结果组中标为 label 的子对象，保留标记点、线和面。 */
     clearCurrentLabel() {
         for (let i = this.group.children.length - 1; i >=0 ; i--) {
             const c = this.group.children[i];
@@ -412,7 +448,11 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
         }
     }
 
-    // 获取按下对应三维位置
+    /**
+     * 将画布上的指针偏移量换算为归一化坐标并拾取最近的交点。
+     * @param e - offsetX 和 offsetY 相对于视口画布的指针事件。
+     * @returns 最近交点的世界坐标。未命中或距离达到 Measure.MAX_DISTANCE 时返回 null。
+     */
     getClosestIntersection(e: MouseEvent){
         const _point = new THREE.Vector2();
         _point.x = e.offsetX / this.viewer.renderer.domElement.offsetWidth;
@@ -427,7 +467,10 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
         return null;
     }
 
-    // 重绘监听鼠标移动
+    /**
+     * 将拖拽标记移动到有效交点，并预览它与相邻顶点的连线。未命中时使用上一次有效坐标。
+     * @param e - 重绘期间画布收到的移动事件。
+     */
     redrawMousemove(e: MouseEvent) {
         let point = this.getClosestIntersection(e);
 
@@ -470,7 +513,7 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
         }
     }
 
-    // 重绘完成
+    /** 将拖拽点写回原索引，重算折线、面积或角度标注并结束重绘。没有活动标记时直接返回。 */
     redrawComplete() {
         if(!this.tempPointMarker) return;
 
@@ -530,11 +573,15 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
         this.complete();
     }
 
+    /** 指针按下时重置移动标记，供释放时区分单击与拖动。 */
     mousedown = () => {
         this.mouseMoved = false;
     };
 
-    // 鼠标移动，创建对应的临时点与线
+    /**
+     * 预览下一测量点和连线。面积模式预览闭合边，距离模式同步显示新线段长度。
+     * @param e - 画布的指针移动事件。
+     */
     mousemove = (e: MouseEvent) => {
         if(this.isCompleted) return;
 
@@ -581,6 +628,10 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
         useDispatchSignal("sceneGraphChanged")
     };
 
+    /**
+     * 在按下后未发生移动时处理单击，左键添加测量点，右键完成本组测量。
+     * @param e - 画布的指针释放事件。
+     */
     mouseup = (e: MouseEvent) => {
         // 如果mouseMoved是true，那么它可能在移动，而不是点击
         if (!this.mouseMoved) {
@@ -593,6 +644,10 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
         }
     };
 
+    /**
+     * 将拾取点加入当前结果组并登记为可拖拽标记。忽略距离上次有效取点不足 100 毫秒的点击。
+     * @param e - 用于拾取测量点的画布单击事件。
+     */
     onMouseClicked = (e: MouseEvent) => {
         if (!this.raycaster || !this.viewer.camera || !this.scene || this.isCompleted) {
             return;
@@ -664,6 +719,10 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
         useDispatchSignal("sceneGraphChanged");
     };
 
+    /**
+     * 处理结束测量的快捷键。
+     * @param e - 窗口键盘事件，仅 Enter 会触发 complete。
+     */
     keydown = (e: KeyboardEvent) => {
         if (e.key === "Enter") {
             this.complete();
@@ -671,7 +730,9 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
     };
 
     /**
-     * 添加或更新临时标签和位置
+     * 在主场景中创建或复用临时距离标签，并更新其内容与位置。
+     * @param label - 写入标签 innerHTML 的可信测量文本。
+     * @param position - 预览标签的三维位置，通常为待绘制线段的中点。
      */
     addOrUpdateTempLabel(label: string, position: THREE.Vector3) {
         if (!this.tempLabel) {
@@ -683,7 +744,9 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
     }
 
     /**
-     * 创建标签
+     * 创建由 CSS2D 渲染器显示的测量标签。
+     * @param text - 写入元素 innerHTML 的可信内容，外部输入需先转义。
+     * @returns 带 label 类型标记的 CSS2DObject，尚未加入结果组。
      */
     createLabel(text: string): CSS2DObject {
         const div = document.createElement("div");
@@ -707,7 +770,11 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
     }
 
     /**
-     * 创建圆弧曲线以表示角度
+     * 对二次贝塞尔曲线进行四段采样，生成夹角的弧形标记。
+     * @param p0 - 第一条边上的起点。
+     * @param p1 - 决定弯曲程度的控制点，曲线不一定经过此点。
+     * @param p2 - 第二条边上的终点。
+     * @returns 使用测量线材质的折线对象。
      */
     createCurve(p0: THREE.Vector3, p1: THREE.Vector3, p2: THREE.Vector3) {
         const curve = new THREE.QuadraticBezierCurve3(p0, p1, p2);
@@ -723,9 +790,10 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
     }
 
     /**
-     * 计算区域
-     * TODO: 对于凹多边形，数值不对，需要修正
-     * @param points
+     * 以首点为公共顶点，将相邻点组成的三角形面积相加。
+     * 适用于按边界排序的共面凸多边形，凹多边形可能重复计算部分区域。
+     * @param points - 按轮廓顺序排列的顶点，无需重复首点。
+     * @returns 面积，单位为场景单位的平方。少于三个点时返回 0。
      */
     calculateArea(points: THREE.Vector3[]) {
         let area = 0;
@@ -740,7 +808,11 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
     }
 
     /**
-     * 以度表示两条直线的夹角
+     * 计算从同一顶点指向两端的向量之间的夹角。
+     * @param startPoint - 第一条边的端点。
+     * @param middlePoint - 两条边的公共顶点。
+     * @param endPoint - 第二条边的端点。
+     * @returns 以度为单位的夹角，范围为 0 到 180。
      */
     calculateAngle(startPoint: THREE.Vector3, middlePoint: THREE.Vector3, endPoint: THREE.Vector3) {
         const p0 = startPoint;
@@ -753,7 +825,11 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
     }
 
     /**
-     * 获取两条线的角平分线
+     * 对从顶点出发的两个单位方向求和并归一化。
+     * @param startPoint - 第一条边的端点。
+     * @param middlePoint - 角平分线的起点。
+     * @param endPoint - 第二条边的端点。
+     * @returns 内角平分方向向量。两个方向恰好相反时返回零向量。
      */
     getAngleBisector(startPoint: THREE.Vector3, middlePoint: THREE.Vector3, endPoint: THREE.Vector3): THREE.Vector3 {
         const p0 = startPoint;
@@ -765,7 +841,9 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
     }
 
     /**
-     * 得到点的重心
+     * 对所有顶点的各坐标分量求算术平均，用于定位区域标签。
+     * @param points - 非空的三维顶点数组，每个点权重相同。
+     * @returns 顶点平均位置，不按三角形面积加权。
      */
     getBarycenter(points: THREE.Vector3[]): THREE.Vector3 {
         const l = points.length;
@@ -781,7 +859,8 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
     }
 
     /**
-     * 获取距离、面积或角度的单位字符串
+     * 读取当前模式的显示单位，不执行数值换算。
+     * @returns 距离为 m，面积为 m²，角度为 °，其他模式为空字符串。
      */
     getUnitString() {
         if (this.mode === MeasureMode.Distance) return "m";
@@ -791,7 +870,9 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
     }
 
     /**
-     * 将数字转换为具有适当分数数字的字符串
+     * 按数值大小调整测量标签的小数位数。
+     * @param num - 尚未附加单位的测量值。
+     * @returns 小于 0.0001 时直接转为字符串，其余按 0.01 和 0.1 两个分界分别保留 4、3 或 2 位小数。
      */
     numberToString(num: number) {
         if (num < 0.0001) {
@@ -806,6 +887,7 @@ class Measure extends THREE.EventDispatcher<MeasureEventMap>{
         return num.toFixed(fractionDigits);
     }
 
+    /** 调用 clear 关闭测量并移除结果，保留共享材质和视口本身。 */
     dispose(): void {
         this.clear();
     }

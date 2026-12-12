@@ -138,9 +138,10 @@ async function loadMaterialTexture(zipContent: IAstralZip.Zip, type: string, pat
 }
 
 /**
- * 解析材质zip包
- * @param zipFile 材质 ZIP 文件。
- * @returns {Promise<THREE.MeshStandardMaterial>} 解析后的 PBR 材质。
+ * 读取 material.json 指定的贴图和属性。缺少描述文件时按文件名推断贴图槽位。
+ * @param zipFile - 包含 PBR 材质贴图的 ZIP 文件。
+ * @returns 使用成功加载的贴图创建的标准材质，处理结束后释放 ZIP 归档。
+ * @throws AstralZip 等待超时、归档或描述解析失败、没有可用贴图时，Promise 被拒绝。
  */
 export async function parseMaterialZip(zipFile: File): Promise<THREE.MeshStandardMaterial> {
     const AstralZip = await waitAstralZipConstructor();

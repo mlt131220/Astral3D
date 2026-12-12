@@ -1,8 +1,8 @@
 /**
- * 防抖函数
- * @param {Function} func - 需要防抖的函数
- * @param {number} wait - 时间间隔（毫秒）
- * @returns {Function} - 返回一个防抖后的函数
+ * 连续调用时重置计时器，停止调用一段时间后执行回调。
+ * @param func - 接收最后一次调用参数的回调。
+ * @param wait - 从最后一次调用起等待的毫秒数。
+ * @returns 每次调用都会推迟执行的防抖函数。
  */
 export function debounce(func, wait): (...args: any[]) => void {
     let timer: NodeJS.Timeout | null = null;
@@ -17,10 +17,10 @@ export function debounce(func, wait): (...args: any[]) => void {
 }
 
 /**
- * 节流函数
- * @param {Function} func - 需要节流的函数
- * @param {number} wait - 时间间隔（毫秒），表示在这个时间间隔内最多执行一次函数
- * @returns {Function} - 返回一个节流后的函数
+ * 首次调用时立即执行回调，此后仅在距上次执行至少 wait 毫秒时再次执行。
+ * @param func - 接收本次调用参数的回调。
+ * @param wait - 两次执行之间的最短间隔，单位为毫秒。
+ * @returns 丢弃间隔内调用的节流函数。
  */
 export function throttle(func, wait:number):(...args: any[]) => void {
     // 上一次执行函数的时间戳，初始值为 0

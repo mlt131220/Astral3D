@@ -10,6 +10,7 @@ import Preview from "@/core/preview/Preview.ts";
 
 let _objectRemovedFn, _objectAddedFn, _bodyChangedFn,_addEmitterFn,_emitterAdd2Fn;
 
+/** 在视口或预览场景中分别管理精灵和网格粒子，点粒子由网格系统更新。 */
 class ParticleSystem {
   private viewer: Viewer | Preview;
 
@@ -22,7 +23,7 @@ class ParticleSystem {
   meshSystem: System;
 
   /**
-   * 场景中粒子body类型为Point的对象
+   * 点粒子的共享原型，创建或切换到点粒子时克隆此对象。
    */
   static PointBody: THREE.Points = (function () {
     const geometry = new THREE.BufferGeometry();
@@ -34,11 +35,14 @@ class ParticleSystem {
   })();
 
   /**
-   * 场景中所有粒子用到的Sprite | Mesh，统一管理
-   * key: 粒子ParticleEmitter的uuid，value: 粒子的body对象
+   * 按发射器对象的 UUID 缓存粒子使用的精灵或网格，各视口共享此映射。
    */
   static Body3DMap: Map<string, THREE.Sprite | THREE.Mesh> = new Map();
 
+  /**
+   * 向场景添加不在场景树中显示的粒子组，分别创建两套渲染器和粒子系统并订阅事件。
+   * @param viewer - 承载粒子组的主视口或预览视口。
+   */
   constructor(viewer:Viewer | Preview) {
     this.viewer = viewer;
 
@@ -60,10 +64,15 @@ class ParticleSystem {
     this.initEvent();
   }
 
+  /**
+   * 判断当前视口是否有粒子需要逐帧更新。
+   * @returns 任一粒子系统含有发射器时为 `true`。
+   */
   get needsUpdate() {
     return this.spriteSystem.emitters.length > 0 || this.meshSystem.emitters.length > 0;
   }
 
+  /** 订阅对象增删、粒子外观变更和发射器添加信号，并监听两个粒子系统的发射器添加事件。 */
   initEvent(){
     _objectRemovedFn = this.handleObjectRemoved.bind(this);
     useAddSignal("objectRemoved", _objectRemovedFn);
@@ -79,12 +88,17 @@ class ParticleSystem {
     this.meshSystem.eventDispatcher.addEventListener('EMITTER_ADDED', _addEmitterFn)
   }
 
+  /**
+   * 将粒子系统的添加事件转发为 `particleSystemAddEmitter` 信号。
+   * @param emitter - 已加入粒子系统的发射器。
+   */
   handleAddEmitter(emitter: Particle.Emitter){
     useDispatchSignal('particleSystemAddEmitter', emitter);
   }
 
   /**
-   * 监听对象移除
+   * 从粒子系统移除发射器，释放粒子对象，并将序列化数据写回 `object.emitter` 供重新添加时恢复。
+   * @param object - 从场景移除的对象，忽略非粒子对象和缺少发射器的对象。
    */
   handleObjectRemoved(object) {
     if (!object || object.type !== "Particle") return;
@@ -105,8 +119,8 @@ class ParticleSystem {
   }
 
   /**
-   * 监听对象添加
-   * @description 主要应用于对象添加的redo命令
+   * 对重新加入场景且尚未挂接粒子系统的粒子对象，恢复发射器并重新绑定选取事件。
+   * @param object - 加入场景的对象，例如重做添加命令时恢复的粒子对象。
    */
   handleObjectAdded(object) {
     if (!isParticleObject(object)) return;
@@ -125,7 +139,12 @@ class ParticleSystem {
   }
 
   /**
-   * 监听粒子body对象改变
+   * 更新当前选中发射器的 Body 初始化器，替换外观时将发射器移入对应的粒子系统。
+   * 缺少外观资源、配置或选中的粒子发射器时直接返回，不调用完成回调。
+   * @param data - 外观与启用状态配置。替换外观时就地写入精灵 UUID，网格和点则写入 `null`。
+   * @param object3D - 精灵贴图、网格实例或基础物体名称。未知名称回退到立方体，点粒子使用共享原型的克隆。
+   * @param isObjectChange - 是否替换外观对象，默认 `false`，已有初始化器时仅更新启用状态。
+   * @param done - 更新成功后同步接收配置的回调，默认不执行额外操作。
    */
   handleParticleBodyChanged(data: IParticle.Config['init']['body'], object3D: THREE.Texture | string | THREE.Mesh, isObjectChange = false, done = (_data: IParticle.Config['init']['body']) => {}) {
     if (!object3D || !data?.body) return;
@@ -261,12 +280,18 @@ class ParticleSystem {
   }
 
   /**
-   * 监听添加Emitter
+   * 将发射器注册到指定粒子系统。
+   * @param emitter - 待添加的发射器。
+   * @param system - 目标系统属性名，默认 `spriteSystem`，网格和点使用 `meshSystem`。
    */
   handleEmitterAdd(emitter:Particle.Emitter,system = "spriteSystem"){
     this[system].addEmitter(emitter);
   }
 
+  /**
+   * 推进含有发射器的精灵和网格粒子系统。
+   * @param delta - 距上次更新经过的秒数。
+   */
   update(delta: number) {
     if (this.spriteSystem.emitters.length > 0) {
       this.spriteSystem.update(delta);
@@ -276,6 +301,7 @@ class ParticleSystem {
     }
   }
 
+  /** 取消对象移除和外观变更订阅，移除两个系统的发射器添加事件监听并销毁粒子系统。 */
   dispose() {
     useRemoveSignal("objectRemoved", _objectRemovedFn);
     _objectRemovedFn = null;

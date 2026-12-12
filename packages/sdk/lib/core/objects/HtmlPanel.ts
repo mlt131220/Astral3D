@@ -18,8 +18,8 @@ interface IHtmlPanelOption {
 }
 
 /**
- * html面板转换器
- * @description 如果是单html文件，沙箱环境使用with + proxy；如果是zip包，沙箱环境使用iframe
+ * 将单个 HTML 文件或含入口页面的 ZIP 包转换成 CSS3D 面板或精灵。
+ * 单文件脚本通过代理执行，压缩包页面使用允许脚本执行的 iframe。只应加载可信内容。
  */
 class HtmlPanelConverter {
     private static instance: HtmlPanelConverter | null = null;
@@ -54,7 +54,10 @@ class HtmlPanelConverter {
         document.head.appendChild(style);
     }
 
-    // 获取单例实例
+    /**
+     * 首次调用时创建脚本运行环境并向当前文档添加面板样式。
+     * @returns 在同一模块内复用的转换器实例。
+     */
     public static getInstance(): HtmlPanelConverter {
         if (!HtmlPanelConverter.instance) {
             HtmlPanelConverter.instance = new HtmlPanelConverter();
@@ -151,7 +154,15 @@ class HtmlPanelConverter {
         });
     }
 
-    // 主加载方法
+    /**
+     * 下载页面或压缩包并创建场景对象。ZIP 包根目录必须包含 index.html。
+     * @param option - 加载地址、对象类型和可选文件名。
+     * @param option.url - 传给 fetch 的资源地址。
+     * @param option.isSprite - 为 true 时创建面向相机的 HtmlSprite，否则创建 HtmlPanel。
+     * @param option.fileName - 优先用于判断 zip 后缀。单文件未提供名称时会从地址推导并回填此字段。
+     * @returns 以 CSS3D 对象兑现的 Promise。页面内外部脚本和资源可能仍在加载。
+     * 地址为空、响应异常、声明长度超过 10 MiB 或压缩包解析失败时会拒绝。
+     */
     loadAsync(option: { url: string, isSprite: boolean, fileName?: string }): Promise<HtmlPanel | HtmlSprite> {
         return new Promise(async (resolve, reject) => {
             if (!option.url) {
@@ -253,7 +264,12 @@ class HtmlPanelConverter {
         }
     }
 
-    // 解析HTML生成CSS3D对象
+    /**
+     * 将已读取的资源组装成 CSS3D 对象。单文件读取首项，多文件按入口重写资源地址并创建 iframe。
+     * @param options - 包含资源列表 codes、单文件标志 isSingleHtml 和精灵标志 isSprite 的配置。
+     * @returns 由 isSprite 决定的面板或精灵，需由调用方加入三维场景。
+     * @throws 资源列表为空或多文件列表中没有标为 isIndex 的入口时抛出错误。
+     */
     parseToCSS3D(options: IHtmlPanelOption) {
         if (options.codes.length === 0) throw new Error('解析内容不能为空');
 
@@ -441,7 +457,11 @@ class HtmlPanelConverter {
         }
     }
 
-    // 通过filePath判断文件内容是否可编辑（html、css、js、json、svg）
+    /**
+     * 按扩展名判断面板压缩包中的资源是否以可编辑文本读取。
+     * @param filePath - 资源在压缩包内的相对路径，扩展名不区分大小写。
+     * @returns HTML、CSS、JS、JSON 和 SVG 文件返回 true，其余资源按二进制读取。
+     */
     _isEditable(filePath: string): boolean {
         const ext = filePath.split('.').pop()?.toLowerCase() || '';
         return ['html', 'css', 'js', 'json','svg'].includes(ext);
@@ -497,11 +517,17 @@ class HtmlPanelConverter {
     }
 }
 
+/** 使用场景对象自身姿态显示 HTML 元素的 CSS3D 面板。 */
 class HtmlPanel extends CSS3DObject {
     type = 'HtmlPanel';
     isHtmlPanel = true;
     options: IHtmlPanelOption;
 
+    /**
+     * 将已组装的 DOM 元素交给 CSS3D 渲染器，并保留源配置供后续重建。
+     * @param element - 面板实际显示的 HTML 元素。
+     * @param options - 与元素对应的资源配置，重建普通面板时 isSprite 应为 false。
+     */
     constructor(element: HTMLElement, options: IHtmlPanelOption) {
         super(element);
 
@@ -509,7 +535,9 @@ class HtmlPanel extends CSS3DObject {
     }
 
     /**
-     * 获取json配置
+     * 导出面板的场景属性和源配置，运行时 DOM 变更不会写回源文件。
+     * @param meta - Three.js 共用的序列化资源缓存。
+     * @returns 含 metadata 和 object 的记录，object.options 引用面板配置。
      */
     toJSON(meta?: JSONMeta) {
         const superJSON = super.toJSON(meta).object;
@@ -529,18 +557,26 @@ class HtmlPanel extends CSS3DObject {
     }
 
     /**
-     * 从json配置解析
+     * 重新解析面板记录中的页面资源。
+     * @param data - toJSON 结果中的 object 部分，包含 options。
+     * @returns 根据 options.isSprite 创建的对象，普通面板配置会生成 HtmlPanel。
      */
     static fromJSON(data: any) {
         return HtmlPanelConverter.getInstance().parseToCSS3D(data.options);
     }
 }
 
+/** 随相机朝向显示 HTML 内容的 CSS3D 精灵。 */
 class HtmlSprite extends CSS3DSprite {
     type = 'HtmlSprite';
     isHtmlSprite = true;
     options: IHtmlPanelOption;
 
+    /**
+     * 把现有页面元素包装为精灵，保留原始资源配置。
+     * @param element - 精灵在 CSS3D 图层使用的 HTML 元素。
+     * @param options - 源文件与入口配置，重建精灵时 isSprite 应为 true。
+     */
     constructor(element: HTMLElement, options: IHtmlPanelOption) {
         super(element);
 
@@ -548,7 +584,9 @@ class HtmlSprite extends CSS3DSprite {
     }
 
     /**
-     * 获取json配置
+     * 序列化精灵的场景属性和用于重建页面的源配置。
+     * @param meta - 父对象递归导出时传入的 Three.js 资源缓存。
+     * @returns 含 metadata 和 object 的记录，object.options 保存精灵配置。
      */
     toJSON(meta?: JSONMeta) {
         const superJSON = super.toJSON(meta).object;
@@ -568,7 +606,9 @@ class HtmlSprite extends CSS3DSprite {
     }
 
     /**
-     * 从json配置解析
+     * 使用转换器重建 CSS3D 精灵的页面内容。
+     * @param data - 含 options 的对象记录，取自 toJSON 返回值的 object 字段。
+     * @returns 由 options.isSprite 选择的 CSS3D 对象，精灵配置会生成 HtmlSprite。
      */
     static fromJSON(data: any) {
         return HtmlPanelConverter.getInstance().parseToCSS3D(data.options);

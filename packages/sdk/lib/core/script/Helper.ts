@@ -7,12 +7,17 @@
 import {Scene,Object3D} from "three";
 import {Animation} from "./Animation";
 
+/** 在脚本运行场景中查找和移动对象，直接操作场景树，不写入编辑历史。 */
 export class Helper {
     scene: Scene;
 
-    /* 动画 */
+    /** 供脚本创建动画控制器的构造函数。 */
     Animation: typeof Animation;
 
+    /**
+     * 将脚本工具绑定到运行时场景。
+     * @param scene - 对象查找的根节点和移动时的默认父节点。
+     */
     constructor(scene: Scene) {
         this.scene = scene;
 
@@ -24,19 +29,19 @@ export class Helper {
     }
 
     /**
-     * 通过uuid获取对象
-     * @param uuid
-     * @returns THREE.Object3D
+     * 从绑定场景开始递归查找对象。
+     * @param uuid - 要匹配的对象 UUID。
+     * @returns 首个匹配节点，未找到时返回 undefined。
      */
     objectByUuid(uuid: string) {
         return this.scene.getObjectByProperty('uuid', uuid);
     }
 
     /**
-     * 移动3D对象到指定位置
-     * @param object
-     * @param parent
-     * @param before
+     * 将对象移入目标父节点，保留局部变换。
+     * @param object - 要移动的对象。
+     * @param parent - 目标父节点，传入 undefined 时使用绑定场景。
+     * @param before - 对象要插到哪个已有子节点之前，传入 undefined 时追加到末尾。
      */
     moveObject(object: Object3D, parent: Object3D, before: Object3D) {
         if (parent === undefined) {
@@ -54,8 +59,8 @@ export class Helper {
     }
 
     /**
-     * 移除对象
-     * @param object
+     * 从父节点移除对象，保留几何体、材质等资源。
+     * @param object - 要移除的节点，没有父节点时跳过。
      */
     removeObject(object: Object3D) {
         if (object.parent === null) return;

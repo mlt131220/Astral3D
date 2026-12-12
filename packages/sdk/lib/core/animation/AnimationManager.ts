@@ -4,19 +4,22 @@ import { escapeRegExp } from "@/utils";
 import App from "@/core/app/App";
 
 let prevActionsInUse = 0, needsUpdate = false;
+/** 通过 App.animationManager 按对象 UUID 管理混合器，按剪辑 UUID 管理动作。 */
 export class AnimationManager {
     // 场景中的动画混合器集合
     public mixerMap: Map<string, THREE.AnimationMixer> = new Map();
     // 场景中的动画action集合
     public actionMap: Map<string, THREE.AnimationAction> = new Map();
 
+    /** 创建空的混合器和动作索引，已有场景的动作由 App.clipAction 登记。 */
     constructor() {}
 
     /**
-     * 检查动画剪辑上是否已存在当前object的相应轨道,存在则返回该轨道
-     * @param clip 动画剪辑
-     * @param prop 需要检查的属性名称
-     * @param object 需要检查的对象
+     * 按节点名称或 UUID 和属性名匹配剪辑中的首条轨道，匹配时忽略大小写。
+     * @param clip - 要搜索的剪辑。
+     * @param prop - 轨道属性名，如 position。此值直接参与正则匹配。
+     * @param object - 目标节点，省略或传入 null 时使用 App.selected。
+     * @returns 匹配的轨道。没有目标节点时返回 false，有节点但未匹配时返回 undefined。
      */
     hasExistingTrack(clip: THREE.AnimationClip, prop: string, object: THREE.Object3D | null = null) {
         if (!object) {
@@ -52,9 +55,10 @@ export class AnimationManager {
     }
 
     /**
-     * 创建空动画对象
-     * @param name 动画对象名称
-     * @param object 绑定动画的对象
+     * 为节点创建无轨道的零时长剪辑，将对应动作加入节点的 animations 和管理器索引。
+     * @param name - 新剪辑名称，允许重名。
+     * @param object - 绑定节点，默认使用当前选区。已有混合器时复用该实例。
+     * @returns 尚未播放的动作，没有可绑定的节点时返回 undefined。
      */
     createEmptyAnimation(name: string, object: THREE.Object3D | null = null) {
         if (!object) {
@@ -79,10 +83,10 @@ export class AnimationManager {
     }
 
     /**
-     * 重新剪辑action
-     * @param action 动画action
-     * @param currentTime 动画停住的时间点
-     * @returns action 重剪辑后的action
+     * 轨道变更后清除原剪辑缓存，在原混合器上重建动作并替换节点和索引中的引用。
+     * @param action - 待替换的动作，根节点的 animations 必须包含此动作或其剪辑。
+     * @param currentTime - 新动作的时间，单位为秒。省略或传入 0 时沿用原动作时间。
+     * @returns 继承原播放参数的新动作。原动作已调度时，新动作会加入调度并暂停。
      */
     reClipAction(action: THREE.AnimationAction, currentTime = 0) {
         const currentClip = action.getClip();
@@ -126,6 +130,11 @@ export class AnimationManager {
         return action;
     }
 
+    /**
+     * 推进有动作在用的混合器，并为每个已更新的混合器派发 animationMixerUpdate。
+     * @param delta - 当前帧经过的秒数。
+     * @returns 本帧有混合器更新或所有动作刚刚停止时为 true，供视口决定是否重绘。
+     */
     update(delta: number) {
         needsUpdate = false;
 

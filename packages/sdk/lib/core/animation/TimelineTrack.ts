@@ -13,10 +13,12 @@ import { debounce, deepAssign, getNestedProperty } from "@/utils";
 import { KeyframeTrackFactory } from "@/core/animation/AnimationManager";
 import App from "@/core/app/App";
 
+/** 携带轨道采样值的时间轴关键帧。val 以毫秒计，data 保存该时刻的各属性分量。 */
 export interface ITimelineKeyframe extends TimelineKeyframe {
     data: number[] | boolean[]
 }
 
+/** 描述一行属性动画，关联时间轴可编辑关键帧与 Three.js 轨道实例。 */
 export interface ITimelineRow extends TimelineRow {
     id: string;
     name: string;
@@ -24,6 +26,7 @@ export interface ITimelineRow extends TimelineRow {
     track?: THREE.KeyframeTrack;
 }
 
+/** 由属性轨道行组成的时间轴模型，行顺序决定显示顺序。 */
 export interface ITimelineModel extends TimelineModel {
     rows: ITimelineRow[]
 }
@@ -35,6 +38,10 @@ type CustomEvents = {
 };
 
 let _aniamtionMixerUpdateFn;
+/**
+ * 将可视时间轴与 Three.js 动画动作关联，在界面的毫秒时间和剪辑的秒时间之间转换。
+ * 编辑关键帧前需要设置 bindAction，并让轨道行引用该剪辑中的轨道实例。
+ */
 class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
     container: HTMLDivElement;
     outlineContainer: HTMLDivElement;
@@ -50,6 +57,12 @@ class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
 
     private resizeObserver: ResizeObserver;
 
+    /**
+     * 初始化时间轴、滚动同步和播放事件，监听画布容器的尺寸变化。
+     * @param container - 用于挂载时间轴画布的容器。
+     * @param outlineContainer - 显示行名称的大纲元素，其父元素随时间轴纵向滚动。
+     * @param _options - 合并到默认时间轴配置中的样式与交互选项。
+     */
     constructor(container: HTMLDivElement, outlineContainer: HTMLDivElement, _options: TimelineOptions) {
         super();
 
@@ -127,7 +140,10 @@ class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
         this.resizeObserver.observe(container);
     }
 
-    // 当前所有关键帧中的最大值,单位为ms
+    /**
+     * 扫描模型的所有行，包括已隐藏的行。
+     * @returns 最晚关键帧所在的毫秒时间，没有正时间的关键帧时返回 0。
+     */
     get _maxDuration() {
         let max = 0;
         this.model.rows.forEach((row) => {
@@ -143,6 +159,10 @@ class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
         return max;
     }
 
+    /**
+     * 使用当前配置和模型创建支持平移的时间轴，刻度显示分钟与秒，并适配设备像素比。
+     * @returns 新的底层时间轴实例，构造器会将其赋给 timeline。
+     */
     init() {
         // const dpr = window.devicePixelRatio || 1;
         // this.container.style.width = this.container.width / scale + 'px';
@@ -170,6 +190,10 @@ class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
         return tl;
     }
 
+    /**
+     * 绑定滚动、关键帧编辑、鼠标和时间变化回调，并订阅混合器更新信号。
+     * 构造器已完成绑定，重复调用会再次注册监听。
+     */
     initEvent() {
         this.timeline.onScroll((args) => {
             //滚动同步
@@ -244,7 +268,7 @@ class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
     }
 
     /**
-     * 改变时间轴长度,可视区域默认一分钟
+     * 根据画布可用宽度和左边距重新计算每步的毫秒数，按一分钟设置基础显示范围。
      */
     updateTrackLength() {
         this.options.stepVal = 60 * 1000 / (this.timeline._canvasClientWidth() - (this.options.leftMargin || 30));
@@ -253,7 +277,8 @@ class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
     }
 
     /**
-     * 设置轨道行，this.model.rows 永远都只通过此方法变更
+     * 替换当前时间轴的行列表并更新底层模型。
+     * @param rows - 按显示顺序排列的轨道行。仅复制数组容器，行与轨道实例仍与调用方共享。
      */
     setRows(rows: Array<ITimelineRow>) {
         const newRows: Array<ITimelineRow> = [];
@@ -266,9 +291,9 @@ class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
     }
 
     /**
-     * 设置节点是否可见
-     * @param keys 节点id数组
-     * @param visible 是否可见
+     * 设置指定行的显示状态并重绘时间轴，保留对应动画轨道。
+     * @param keys - 要修改的行 id 集合。
+     * @param visible - true 显示这些行，false 隐藏这些行。
      */
     setRowIsVisible(keys: string[], visible: boolean) {
         this.model.rows.forEach(row => {
@@ -281,9 +306,9 @@ class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
     }
 
     /**
-     * 动画混合器更新渲染
-     * @param mixer d
-     * @param delta
+     * 将正在播放的绑定动作时间同步到指示器，并在指示器越界时横向滚动。
+     * @param mixer - 本次更新的混合器，仅处理绑定动作所属的实例。
+     * @param delta - 混合器更新时间步长，单位为秒。为 0 时跳过同步。
      */
     handleMixerUpdate(mixer: THREE.AnimationMixer, delta: number) {
         if (!this.bindAction || !mixer || !delta) return;
@@ -306,8 +331,8 @@ class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
     }
 
     /**
-     * 删除轨道行
-     * @param row 轨道行
+     * 同时从剪辑和界面移除轨道，重算时长并在当前时间重新绑定动作。
+     * @param row - 当前模型中的行实例，其 track 必须属于绑定剪辑。方法按引用定位两者。
      */
     deleteRow(row: ITimelineRow) {
         const track = row.track;
@@ -331,8 +356,9 @@ class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
     }
 
     /**
-     * 添加关键帧
-     * @param attr 动画属性名 ('position' | 'rotation' | 'quaternion' |'scale')
+     * 在当前时间采样 App.selected 的属性并写入绑定剪辑，已有同一时刻的关键帧时走更新分支。
+     * 新建轨道以对象 UUID 绑定，首帧不在零时刻时会复制该值作为起始帧。
+     * @param attr - 对象属性路径，例如 position、quaternion、visible 或 material.opacity。
      */
     addKeyframe(attr: string) {
         if (!this.bindAction || !App.selected) return;
@@ -519,7 +545,8 @@ class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
     }
 
     /**
-     * 关键帧被改变时触发（关键帧被拖动）
+     * 按行内关键帧的顺序重建轨道，沿用原插值方式，更新剪辑时长和当前动作。
+     * @param args - 关键帧变化事件，target.row 应为正在编辑的属性行。
      */
     onKeyframeChanged(args:TimelineKeyframeChangedEvent) {
         const row = args.target?.row as ITimelineRow;
@@ -553,7 +580,7 @@ class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
     }
 
     /**
-     * 删除选中的关键帧
+     * 删除各行中选中的关键帧，有剩余关键帧时重建轨道，行已空时连同剪辑中的轨道一起删除。
      */
     deleteSelectedKeyframes() {
         if (!this.bindAction) return;
@@ -576,6 +603,7 @@ class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
         });
     }
 
+    /** 通知底层时间轴按容器新尺寸重新布局，容器的 ResizeObserver 会自动调用。 */
     resize() {
         if (!this.timeline) return;
 
@@ -583,7 +611,7 @@ class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
     }
 
     /**
-     * 播放action
+     * 播放或继续绑定动作并禁止拖动时间指示器、关键帧及分组。未绑定动作时直接返回。
      */
     play() {
         if (!this.bindAction) return;
@@ -601,7 +629,7 @@ class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
     }
 
     /**
-     * 暂停/继续播放action
+     * 切换绑定动作的暂停状态。暂停时允许拖动和编辑，继续播放时再次锁定拖动。
      */
     pause() {
         if (!this.bindAction) return;
@@ -628,7 +656,7 @@ class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
     }
 
     /**
-     * 停止播放action
+     * 停止绑定动作，恢复拖动，并将水平滚动位置和指示器时间归零。
      */
     stop() {
         if (!this.bindAction) return;
@@ -647,13 +675,15 @@ class TimelineTrack extends THREE.EventDispatcher<CustomEvents> {
     }
 
     /**
-     * 更新配置
+     * 将选项深度合并到当前配置后应用到时间轴。
+     * @param _options - 要更新的显示或交互设置，未指定的设置保留原值。
      */
     setOptions(_options: TimelineOptions) {
         deepAssign(this.options, _options);
         this.timeline.setOptions(this.options);
     }
 
+    /** 停止观察容器尺寸并销毁底层时间轴。此方法未退订 animationMixerUpdate 信号。 */
     dispose() {
         this.resizeObserver.disconnect();
 

@@ -8,6 +8,7 @@ interface IMiniMapOptions {
     isShow: boolean // 是否显示小地图
 }
 
+/** 使用独立的正交相机和 WebGL 画布俯视主场景及辅助场景，朝向跟随指定对象。 */
 class MiniMap {
     _miniMapCamera: OrthographicCamera | PerspectiveCamera | null = null;
     _miniMapRenderer: WebGLRenderer | null = null;
@@ -21,6 +22,16 @@ class MiniMap {
 
     isShow: boolean = false;
 
+    /**
+     * 在视口容器右上方挂载小地图并同步初始视角。
+     * @param viewer - 提供主场景、辅助场景和挂载容器的视口。
+     * @param options - 小地图配置，包含 mapSize、mapRenderSize、followTarget 和 isShow。
+     * @param options.mapSize - 正交相机覆盖的正方形边长，单位为场景单位。
+     * @param options.mapRenderSize - 画布边长，单位为像素。显示窗口从四边各裁去 50 像素。
+     * @param options.followTarget - 提供位置和 Y 轴旋转角的跟随对象。
+     * @param options.isShow - 挂载时是否显示小地图。
+     * @throws 缺少主场景或跟随对象时抛出错误。
+     */
     constructor(viewer:Viewer, options:IMiniMapOptions) {
         this.scene = viewer.scene;
         this.sceneHelpers = viewer.sceneHelpers;
@@ -51,6 +62,10 @@ class MiniMap {
         this.updateCamera();
     }
 
+    /**
+     * 新建透明渲染器，替换实例保存的渲染器引用并组装小地图容器。
+     * @returns 包含画布的 div，挂载由构造器完成。
+     */
     createDomElement() {
         // 初始化小地图渲染器
         const mapRenderer = new WebGLRenderer({alpha: true});
@@ -85,16 +100,22 @@ class MiniMap {
         return pDiv;
     }
 
+    /** 显示已挂载的小地图。画面刷新由调用方调用 update 驱动。 */
     open(){
         this.dom.style.display = "block";
         this.isShow = true;
     }
 
+    /** 隐藏小地图，保留画布和渲染器供再次显示。 */
     close(){
         this.dom.style.display = "none";
         this.isShow = false;
     }
 
+    /**
+     * 将相机放到目标上方 10 个场景单位，并根据目标绕 Y 轴的旋转角转动画布。
+     * 直接读取目标的局部 position 和 rotation，未合成父级变换。
+     */
     updateCamera() {
         // 更新小地图css旋转角度，与玩家同步
         let targetRotateY = MathUtils.radToDeg(this._followTarget.rotation.y - Math.PI);
@@ -110,6 +131,7 @@ class MiniMap {
         (this._miniMapCamera as OrthographicCamera).lookAt(targetPos.x, 2, targetPos.z);
     }
 
+    /** 同步跟随视角，依次绘制主场景和辅助场景。隐藏时也会绘制，调用方可按 isShow 跳过。 */
     update() {
         // 更新地图相机位置和朝向
         this.updateCamera();

@@ -8,6 +8,7 @@ import {Measure} from "@/core/tools";
 // dragControls 绑定函数
 let dragStartFn,dragFn, dragEndFn,clickblankFn;
 
+/** 管理视口中的可拖拽对象，协调拖拽、相机交互和测量标记重绘。 */
 class Drag {
     protected _dragObjects: THREE.Object3D[] = []; // 拖拽对象
     public dragControls: any;
@@ -17,6 +18,10 @@ class Drag {
     public measureInstance:Measure | null = null;
     public isDragging = false;
 
+    /**
+     * 在渲染画布上创建拖拽控制器并绑定事件，初始状态下停用指针监听。
+     * @param viewer - 提供相机、渲染画布和交互控制器的视口。
+     */
     constructor(viewer:Viewer) {
         this.viewer = viewer;
 
@@ -34,14 +39,28 @@ class Drag {
         this.dragControls.addEventListener("clickblank", clickblankFn);
     }
 
+    /**
+     * 将拖拽控制器切换到指定元素，在该元素上禁用浏览器触摸手势并启用指针监听。
+     * @param element - 接收拖拽指针事件的元素。
+     */
     set domElement(element: HTMLElement) {
         this.dragControls.setDomElement(element);
     }
 
+    /**
+     * 绑定拖动测量标记时负责重绘的测量工具。
+     * @param measureInstance - 接收标记重绘及重绘完成通知的测量实例。
+     */
     setMeasureInstance(measureInstance: Measure) {
         this.measureInstance = measureInstance;
     }
 
+    /**
+     * 更新控制器的拾取列表。原列表为空时直接采用传入数组，有对象时激活控制器。
+     * 用空数组替换非空列表会停用控制器，逐项移除到空列表则保留监听。
+     * @param objects - 要设置、追加或按引用移除的对象。替换时保留数组引用。
+     * @param type - 默认 `eq` 替换列表，`push` 追加，`remove` 移除。
+     */
     setDragObjects(objects: THREE.Object3D[], type: "eq" | "push" | "remove" = "eq") {
         // 当前拖拽对象为空时加入对象需激活控制器
         if (this._dragObjects.length === 0) {
@@ -69,7 +88,10 @@ class Drag {
         this.dragControls.setObjects(this._dragObjects)
     }
 
-    // 拖拽开始
+    /**
+     * 开始拖拽时记录按下位置并暂停相机和变换控制器。忽略右键、无类型标记或不可见的目标以及隐藏的辅助场景。
+     * @param e - 含目标 `object` 和原始指针事件 `e` 的拖拽开始事件。
+     */
     dragControlsStart(e) {
         // 右键拖拽不响应
         if(e.e.button === 2 || !e.object.userData.type || !e.object.visible || !App.sceneHelpers.visible) return;
@@ -92,12 +114,18 @@ class Drag {
         }
     }
 
-    // 拖拽中
+    /**
+     * 拖动期间派发 `objectChanged` 信号。
+     * @param e - `object` 指向当前拖动对象的事件。
+     */
     drag(e) {
         useDispatchSignal("objectChanged", e.object)
     }
 
-    // 拖拽结束
+    /**
+     * 拖拽结束后恢复控制器并完成测量标记重绘。按下和释放坐标相同时调用对象的点击回调。
+     * @param e - 含目标 `object` 和原始指针事件 `e` 的拖拽结束事件。
+     */
     dragControlsEnd(e) {
         // 右键拖拽不响应
         if(e.e.button === 2 || !e.object.visible || !App.sceneHelpers.visible) return;
@@ -124,11 +152,15 @@ class Drag {
         }
     }
 
-    // 点击可拖拽物体之外
+    /**
+     * 接收未命中拖拽对象的点击事件，当前不改变视口状态。
+     * @param e - 通过 `e` 字段提供原始指针事件的空白处点击事件。
+     */
     clickblank(e){
         if (e.e.button === 2) return;
     }
 
+    /** 清空模块的拖拽列表，移除拖拽开始和结束回调并停用控制器的指针监听。 */
     dispose() {
         this._dragObjects = [];
 

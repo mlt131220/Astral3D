@@ -7,17 +7,23 @@ import Viewer from "../Viewer";
 import App from "@/core/app/App";
 import {focusObject} from "@/utils/scene/controls.ts";
 
+/** 将应用信号转为视口操作，同步渲染配置、场景、选择状态和脚本。 */
 export class Signals {
     private readonly viewer: Viewer;
 
     private useBackgroundAsEnvironment = false;
 
+    /**
+     * 创建信号处理器并立即调用 `init` 注册监听。
+     * @param viewer - 响应应用状态变化的视口。
+     */
     constructor(viewer:Viewer) {
         this.viewer = viewer;
 
         this.init();
     }
 
+    /** 注册视口使用的应用信号监听。构造时已调用，再次调用会绑定一组新的回调。 */
     init() {
         useAddSignal("sceneCleared", this.sceneCleared.bind(this));
         useAddSignal("transformModeChanged", this.transformModeChanged.bind(this));
@@ -56,14 +62,16 @@ export class Signals {
     }
 
     /**
-     * 判断对象是否是可射线选中的
+     * 判断对象能否作为视口选择目标，仅排除空值、场景根节点和视口自身的相机。
+     * @param object - 待检查的场景对象，取消选择时传 `null`。
+     * @returns 对象通过上述筛选时为 `true`，不检查可见性或射线命中情况。
      */
     objectIsCanPick(object:THREE.Object3D | null){
         return object !== null && object !== this.viewer.scene && object !== this.viewer.camera;
     }
 
     /**
-     * 清空
+     * 场景清空后让相机重新对准原点，恢复项目帧率、阴影和色调映射配置，按需加载环境并重绘。
      */
     sceneCleared() {
         this.viewer.modules.controls.setTarget(0, 0, 0,true);
@@ -85,31 +93,32 @@ export class Signals {
     }
 
     /**
-     * 模型变换控制器模式改变
-     * @param mode
+     * 切换已创建的变换控制器的操作模式。
+     * @param mode - `translate` 平移、`rotate` 旋转或 `scale` 缩放。
      */
     transformModeChanged(mode) {
         this.viewer.modules.transformControls?.setMode(mode);
     }
 
     /**
-     * 模型变换控制器吸附距离改变
-     * @param dist
+     * 设置变换控制器的平移吸附步长。
+     * @param dist - 相邻吸附位置之间的距离，使用场景长度单位。
      */
     snapChanged(dist:number) {
         this.viewer.modules.transformControls?.setTranslationSnap(dist);
     }
 
     /**
-     * 模型变换控制器坐标系改变
-     * @param space
+     * 切换变换控制器使用的坐标系。
+     * @param space - `world` 使用世界坐标系，`local` 使用对象自身的局部坐标系。
      */
     spaceChanged(space:"world" | "local") {
         this.viewer.modules.transformControls?.setSpace(space);
     }
 
     /**
-     * 启用/禁用后处理
+     * 后处理开关变化时切换选中高亮方式并重绘视口。
+     * @param enabled - 开启时隐藏包围框并使用可用的轮廓通道，关闭时清除轮廓并重算选中包围框。
      */
     effectEnabledChange(enabled:boolean){
         if(enabled){
@@ -135,7 +144,7 @@ export class Signals {
     }
 
     /**
-     * 渲染器更新
+     * 将场景对象的材质标记为需要更新，并立即重绘视口。
      */
     rendererUpdated() {
         this.viewer.scene.traverse(function (child) {
@@ -147,30 +156,36 @@ export class Signals {
     }
 
     /**
-     * 渲染器创建完成后调用
-     * @param newRenderer
+     * 将新渲染器交给视口安装，更新画布和渲染循环。
+     * @param newRenderer - 已创建的 WebGL 渲染器。
      */
     rendererCreated(newRenderer: THREE.WebGLRenderer) {
         this.viewer.engineCreated(newRenderer);
     }
 
+    /** 根据当前项目配置重新创建并安装渲染器。 */
     rendererConfigUpdate(){
         this.viewer.createEngine();
     }
 
+    /**
+     * 使用当前视口的渲染器检测可用的压缩纹理格式。
+     * @param ktx2Loader - 接收检测结果的 KTX2 加载器。
+     */
     rendererDetectKTX2Support( ktx2Loader ) {
         ktx2Loader.detectSupport(this.viewer.renderer);
     }
 
     /**
-     * 场景背景变更
-     * @param backgroundType
-     * @param backgroundColor
-     * @param backgroundTexture
-     * @param backgroundEquirectangularTexture
-     * @param backgroundBlurriness
-     * @param backgroundIntensity
-     * @param backgroundRotation
+     * 替换场景背景，派发 `onSceneBackgroundChange` 并更新路径追踪背景和视口。
+     * 环境使用背景时，更换全景贴图也会同步环境贴图和旋转角。
+     * @param backgroundType - 背景模式，空字符串清空背景，其他值分别选择纯色、普通贴图或全景贴图。
+     * @param backgroundColor - `Color` 模式使用的颜色字符串。
+     * @param backgroundTexture - `Texture` 模式使用的普通贴图。
+     * @param backgroundEquirectangularTexture - 全景背景贴图，将设置为等距柱状反射映射。
+     * @param backgroundBlurriness - 全景背景模糊度，0 表示不模糊。
+     * @param backgroundIntensity - 全景背景亮度的乘数。
+     * @param backgroundRotation - 全景背景绕 Y 轴旋转的角度，单位为度。
      */
     sceneBackgroundChanged(backgroundType:"" | "Color" | "Texture" | "Equirectangular", backgroundColor:string, backgroundTexture, backgroundEquirectangularTexture, backgroundBlurriness:number,backgroundIntensity:number, backgroundRotation:number){
         this.viewer.scene.background = null;
@@ -208,9 +223,10 @@ export class Signals {
     }
 
     /**
-     * 场景环境贴图变更
-     * @param environmentType
-     * @param environmentEquirectangularTexture
+     * 重新设置场景环境，派发 `onSceneEnvironmentChange` 并更新路径追踪环境和视口。
+     * @param environmentType - 空字符串清空环境，`Background` 复用背景贴图和旋转角，`Equirectangular` 使用全景贴图，`ModelViewer` 生成室内环境。
+     * @param environmentEquirectangularTexture - 全景模式使用的环境贴图，将设置为等距柱状反射映射。
+     * @throws 背景为 `null` 时选择 `Background` 会因无法设置贴图映射而抛出异常。
      */
     sceneEnvironmentChanged(environmentType: '' | 'Background' | 'Equirectangular' | 'ModelViewer', environmentEquirectangularTexture: THREE.Texture){
         this.viewer.scene.environment = null;
@@ -250,7 +266,7 @@ export class Signals {
     }
 
     /**
-     * 手动场景渲染
+     * 场景层级变化后重新初始化路径追踪并重绘视口。
      */
     sceneGraphChanged(){
         this.viewer.initPT();
@@ -258,7 +274,7 @@ export class Signals {
     }
 
     /**
-     * 切换主相机
+     * 相机参数变化后重置路径追踪累积结果并重绘视口。
      */
     cameraChanged(){
         this.viewer.pathtracer?.reset();
@@ -266,7 +282,7 @@ export class Signals {
     }
 
     /**
-     * 场景主相机变更
+     * 更新视口相机的投影并重绘。只有使用应用默认相机时才启用相机控制器。
      */
     viewportCameraChanged(){
         const viewportCamera = App.viewportCamera;
@@ -292,8 +308,8 @@ export class Signals {
     }
 
     /**
-     * 场景Shading变更
-     * @description 当开启OutlinePass后处理时，设置scene.overrideMaterial无效。
+     * 应用当前着色模式，写实模式初始化路径追踪，实体、法线和线框模式分别清除或设置覆盖材质。
+     * 启用轮廓后处理时，场景覆盖材质可能不生效。
      * @link https://github.com/mrdoob/three.js/issues/30577
      */
     viewportShadingChanged(){
@@ -319,8 +335,8 @@ export class Signals {
     }
 
     /**
-     * 选中模型
-     * @param object
+     * 隐藏旧包围框并解绑变换控制器，再为可选目标显示轮廓或包围框并绑定控制器。
+     * @param object - 当前选中的场景对象，取消选择时传 `null`。
      */
     objectSelected(object){
         this.viewer.selectionBox.visible = false;
@@ -341,23 +357,23 @@ export class Signals {
     }
 
     /**
-     * 聚焦模型
-     * @param object
+     * 通过相机控制器将视角聚焦到目标对象。
+     * @param object - 用于计算取景范围的场景对象。
      */
     objectFocused(object){
         focusObject(object,this.viewer.modules.controls);
     }
 
     /**
-     * 场景新增模型
+     * 对象加入场景后重新计算场景包围框。
      */
     objectAdded(){
         this.viewer.computedSceneBox3();
     }
 
     /**
-     * 模型属性变更
-     * @param object
+     * 按对象类型刷新透视投影和辅助对象，重新初始化路径追踪并重绘。选中对象变化时还会重算包围框。
+     * @param object - 属性发生变化的场景对象。
      */
     objectChanged(object){
         if (App.selected === object) {
@@ -378,8 +394,8 @@ export class Signals {
     }
 
     /**
-     * 模型被移除
-     * @param object
+     * 恢复相机交互，解除变换控制器对已移除对象的绑定并重算场景包围框。
+     * @param object - 已从场景移除的对象。
      */
     objectRemoved(object){
         this.viewer.modules.controls.enabled = true;
@@ -391,8 +407,8 @@ export class Signals {
     }
 
     /**
-     * geometry 变更
-     * @param object
+     * 几何体变化后更新选择范围、重新初始化路径追踪并重绘。
+     * @param object - 几何体所属对象，传 `undefined` 时跳过选择范围计算。
      */
     geometryChanged(object){
         if (object !== undefined) {
@@ -404,7 +420,7 @@ export class Signals {
     }
 
     /**
-     * material 变更
+     * 材质变化后刷新路径追踪材质并重绘视口。
      */
     materialChanged(){
         this.viewer.updatePTMaterials();
@@ -412,7 +428,7 @@ export class Signals {
     }
 
     /**
-     * windowResize
+     * 按容器尺寸更新投影、渲染器、已启用的后处理和路径追踪，刷新方向辅助器和级联阴影视锥后重绘。
      */
     sceneResize(){
         this.viewer.updateAspectRatio();
@@ -437,8 +453,8 @@ export class Signals {
     }
 
     /**
-     * 是否显示场景网格
-     * @param showGrid
+     * 更新已有场景网格的可见性并重绘。
+     * @param showGrid - 传 `true` 显示网格，传 `false` 隐藏网格。
      */
     showGridChanged(showGrid:boolean){
         if(this.viewer.grid){
@@ -449,21 +465,28 @@ export class Signals {
     }
 
     /**
-     * 添加脚本
+     * 脚本添加后按对象 UUID 安装该对象的脚本。
+     * @param object - 挂载脚本的场景对象。
+     * @param _ - 信号携带的新增脚本，安装时从应用脚本列表读取实际内容。
      */
     scriptAdded(object:THREE.Object3D, _:ISceneScript){
         this.viewer.installScripts([object.uuid]);
     }
 
     /**
-     * 移除脚本
+     * 按对象 UUID 和脚本名称卸载脚本。
+     * @param object - 原先挂载脚本的场景对象。
+     * @param sc - 提供待卸载脚本名称的脚本记录。
      */
     scriptRemoved(object:THREE.Object3D, sc:ISceneScript){
         this.viewer.uninstallScriptsByUuid(object.uuid,sc.name);
     }
 
     /**
-     * 脚本变化
+     * 仅在脚本源码变化时按对象和脚本名重新安装脚本。
+     * @param attributeName - 发生变化的脚本属性，只有 `source` 触发安装。
+     * @param object - 挂载脚本的场景对象。
+     * @param sc - 提供脚本名称的变更记录。
      */
     scriptChanged(attributeName:string,object:THREE.Object3D, sc:ISceneScript){
         if(attributeName !== "source") return;
@@ -472,7 +495,7 @@ export class Signals {
     }
 
     /**
-     * 渲染
+     * 请求此信号处理器绑定的视口渲染一帧。
      */
     render(){
         this.viewer.render();

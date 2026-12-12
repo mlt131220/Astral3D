@@ -111,10 +111,17 @@ void main(void) {
     ${ShaderChunk.logdepthbuf_fragment}
 }`;
 
+/** 根据表面法线与世界 Y 轴点积的绝对值、噪声和时间模拟积雪。朝上和朝下的水平面都能产生覆盖效果。 */
 export class SnowingShaderMaterial {
+    /** 接收时间和尺寸更新的共享积雪材质，首次初始化前尚未赋值。 */
     static _ShaderMaterial: ShaderMaterial;
+    /** 积雪材质的名称，也是管理器查找对应材质 UUID 的键。 */
     static Name = "SnowingShaderMaterial";
 
+    /**
+     * 获取共享积雪材质，首次访问会调用 Init 并开始加载噪声纹理。
+     * @returns 共享的积雪材质，返回时噪声纹理可能仍在加载。
+     */
     static get Material() {
         if (!SnowingShaderMaterial._ShaderMaterial) {
             SnowingShaderMaterial.Init();
@@ -122,22 +129,44 @@ export class SnowingShaderMaterial {
         return SnowingShaderMaterial._ShaderMaterial;
     }
 
+    /**
+     * 将已有积雪材质设为共享实例，不触发实例化信号，也不释放原实例。
+     * @param value - 具有 uTime 和 uResolution 的积雪材质。
+     */
     static set Material(value) {
         SnowingShaderMaterial._ShaderMaterial = value;
     }
 
+    /**
+     * 为积雪预览创建独立材质并发起噪声纹理加载。
+     * @returns 每次读取时新建的材质，可用 UpdatePreview 单独推进积雪效果。
+     */
     static get PreviewMaterial() {
         return SnowingShaderMaterial.InstanceShaderMaterial();
     }
 
+    /**
+     * 读取浏览器窗口的内部尺寸，不读取材质中的 uResolution。
+     * @returns x 为窗口宽度、y 为窗口高度的新向量，单位为 CSS 像素。
+     */
     static get Resolution() {
         return new Vector2(window.innerWidth, window.innerHeight);
     }
 
+    /**
+     * 将宽高复制到共享材质的 uResolution。当前片元着色器未使用该值计算积雪。
+     * @param value - 以像素为单位的尺寸向量，x 为宽度，y 为高度。
+     * @throws 在共享材质初始化前赋值会抛出 TypeError。
+     */
     static set Resolution(value) {
         SnowingShaderMaterial._ShaderMaterial.uniforms.uResolution.value.set(value.x, value.y);
     }
 
+    /**
+     * 创建启用深度测试和深度写入的双面积雪材质，并异步加载 `resource/textures/noise.png`。
+     * 默认底色为不透明白色。设置 uTexture 并将 uHasTexture 调至大于 0.5 时改用贴图作为底色。
+     * @returns uTime 初始值为 0.1 的独立材质。加载完成后会将噪声纹理写入 uNoiseMap。
+     */
     static InstanceShaderMaterial() {
         const textureLoader = new TextureLoader();
 
@@ -169,6 +198,10 @@ export class SnowingShaderMaterial {
         return material;
     }
 
+    /**
+     * 新建并替换共享积雪材质，发出 instantiateShaderMaterial 信号，不等待纹理加载完成。
+     * @returns 新缓存的积雪材质。
+     */
     static Init() {
         SnowingShaderMaterial._ShaderMaterial = SnowingShaderMaterial.InstanceShaderMaterial();
 
@@ -177,12 +210,17 @@ export class SnowingShaderMaterial {
         return SnowingShaderMaterial._ShaderMaterial;
     }
 
+    /** 共享材质存在时，每次调用将控制积雪混合的 uTime 增加 0.01。 */
     static Update() {
         if (!SnowingShaderMaterial._ShaderMaterial) return;
 
         SnowingShaderMaterial._ShaderMaterial.uniforms.uTime.value += .01;
     }
 
+    /**
+     * 将指定预览材质的积雪动画参数 uTime 增加 0.01。
+     * @param previewMaterial - 需要更新积雪效果且包含 uTime 的预览材质。
+     */
     static UpdatePreview(previewMaterial: ShaderMaterial) {
         previewMaterial.uniforms.uTime.value += .01
     }

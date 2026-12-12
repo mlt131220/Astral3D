@@ -1,7 +1,7 @@
 /**
- * 将对象source的值深度遍历赋值给target对象相同key
- * @param target
- * @param source
+ * 将源对象的自有可枚举字符串属性递归合并到目标对象。数组按引用整体赋值。
+ * @param target - 就地更新的目标对象，保留源对象未提供的属性。
+ * @param source - 提供新值的无环对象。
  */
 export function deepAssign(target, source) {
     for (const key in source) {
@@ -19,10 +19,10 @@ export function deepAssign(target, source) {
 }
 
 /**
- * 深度比较两个值是否相等
- * @param {any} a
- * @param {any} b
- * @returns {boolean}
+ * 递归比较无环数据。日期按时间戳、数组按顺序、其他对象按自有可枚举字符串属性比较。
+ * @param a - 比较左值。
+ * @param b - 比较右值。
+ * @returns 两值严格相等或递归比较结果相同时为 true。
  */
 export function deepEqual(a, b) {
     // 引用相同

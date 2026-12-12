@@ -4,18 +4,23 @@ import { useDispatchSignal } from "@/hooks";
 import App from "../app/App";
 
 /**
- * @param object THREE.Object3D
- * @param mapName string
- * @param newMap THREE.Texture
- * @constructor
+ * 替换或清空材质的贴图属性。执行时会对原纹理调用 dispose，即使其他材质也在使用它。
  */
 class SetMaterialMapCommand extends Command {
+	/** 用于选取材质和记录 UUID 的场景对象。 */
 	public object;
 	private material;
 	private oldMap;
 	private newMap;
 	private mapName;
 
+	/**
+	 * 绑定目标材质并保留原贴图引用。
+	 * @param object - 持有目标材质的场景对象。
+	 * @param mapName - 材质上的贴图属性名，例如 map 或 normalMap。
+	 * @param newMap - 要绑定的纹理，传入 null 可移除贴图。
+	 * @param materialSlot - 材质数组中从 0 开始的索引，单材质时忽略。
+	 */
 	constructor( object, mapName, newMap, materialSlot ) {
 		super();
 
@@ -31,6 +36,7 @@ class SetMaterialMapCommand extends Command {
 		this.mapName = mapName;
 	}
 
+	/** 释放原贴图的渲染资源，写入新贴图并标记材质需要更新，随后发出 materialChanged 信号。 */
 	execute() {
 		if ( this.oldMap !== null && this.oldMap !== undefined ) this.oldMap.dispose();
 
@@ -40,6 +46,7 @@ class SetMaterialMapCommand extends Command {
 		useDispatchSignal("materialChanged",this.material)
 	}
 
+	/** 恢复原贴图引用，标记并通知材质更新。撤销不会对新贴图调用 dispose。 */
 	undo() {
 		this.material[ this.mapName ] = this.oldMap;
 		this.material.needsUpdate = true;
@@ -47,6 +54,10 @@ class SetMaterialMapCommand extends Command {
 		useDispatchSignal("materialChanged",this.material)
 	}
 
+	/**
+	 * 序列化纹理、关联图像和 sourceFile，缺失的贴图记为 null。记录中不含材质槽位。
+	 * @returns 包含对象 UUID、贴图属性名和两份贴图数据的记录。
+	 */
 	toJSON() {
 		const output = super.toJSON();
 
@@ -99,6 +110,10 @@ class SetMaterialMapCommand extends Command {
 		}
 	}
 
+	/**
+	 * 按 UUID 恢复对象并解析纹理，将 null 贴图还原为 undefined。材质引用沿用构造时的值。
+	 * @param json - 包含贴图属性名和新旧纹理数据的命令记录。
+	 */
 	fromJSON( json ) {
 		super.fromJSON( json );
 

@@ -128,10 +128,18 @@ void main(void) {
 }
     `;
 
+/** 在模型 UV 上叠加多层噪声生成缓慢流动的烟雾，按视口宽高比校正采样坐标。 */
 export class SlowSmokeShaderMaterial {
+    /** 接收动画和分辨率更新的共享烟雾材质，初始化前尚未赋值。 */
     static _ShaderMaterial: ShaderMaterial;
+    /** 烟雾材质的实例名称，管理器用它记录对应的材质 UUID。 */
     static Name = "SlowSmokeShaderMaterial";
 
+    /**
+     * 获取共享烟雾材质，首次读取时调用 Init 并读取视口尺寸。
+     * @returns 由材质管理器更新的共享烟雾实例。
+     * @throws 首次创建时若页面缺少 `#viewport` 元素，读取尺寸会抛出 TypeError。
+     */
     static get Material() {
         if (!SlowSmokeShaderMaterial._ShaderMaterial) {
             SlowSmokeShaderMaterial.Init();
@@ -139,23 +147,47 @@ export class SlowSmokeShaderMaterial {
         return SlowSmokeShaderMaterial._ShaderMaterial;
     }
 
+    /**
+     * 恢复已有材质的共享引用，不触发实例化信号或释放旧材质。
+     * @param value - 包含 uTime 和 uResolution 的烟雾材质。
+     */
     static set Material(value: ShaderMaterial) {
         SlowSmokeShaderMaterial._ShaderMaterial = value;
     }
 
+    /**
+     * 读取当前视口尺寸并创建独立烟雾预览。
+     * @returns 每次读取时新建的预览材质，后续修改 Resolution 不会更新该实例。
+     * @throws 页面缺少 `#viewport` 元素时抛出 TypeError。
+     */
     static get PreviewMaterial() {
         return SlowSmokeShaderMaterial.InstanceShaderMaterial();
     }
 
+    /**
+     * 读取 `#viewport` 的布局宽高，某一维为 0 时改用窗口对应的内部尺寸。
+     * @returns 每次读取时新建的宽高向量，x 为宽度，y 为高度，单位为 CSS 像素。
+     * @throws 找不到 `#viewport` 元素时抛出 TypeError。
+     */
     static get Resolution() {
         const viewportDom = document.getElementById("viewport") as HTMLCanvasElement;
         return new Vector2(viewportDom.offsetWidth || window.innerWidth, viewportDom.offsetHeight || window.innerHeight);
     }
 
+    /**
+     * 仅更新共享材质的 uResolution，读取 Resolution 时仍按页面布局计算。
+     * @param value - 用于宽高比校正的正数尺寸，x、y 分别为视口宽、高，单位为像素。
+     * @throws 共享材质尚未初始化时抛出 TypeError。
+     */
     static set Resolution(value: Vector2) {
         SlowSmokeShaderMaterial._ShaderMaterial.uniforms.uResolution.value.set(value.x, value.y);
     }
 
+    /**
+     * 创建双面透明烟雾材质，用当前 Resolution 初始化 uResolution。
+     * @returns uTime 初始值为 1 的独立烟雾材质。
+     * @throws 页面缺少 `#viewport` 元素时无法读取初始尺寸。
+     */
     static InstanceShaderMaterial() {
         const material = new ShaderMaterial({
             uniforms: {
@@ -171,6 +203,11 @@ export class SlowSmokeShaderMaterial {
         return material;
     }
 
+    /**
+     * 按当前视口尺寸重新创建共享烟雾材质，并发出 instantiateShaderMaterial 信号。
+     * @returns 本次创建并缓存的烟雾材质。
+     * @throws 页面缺少 `#viewport` 元素时抛出 TypeError。
+     */
     static Init() {
         SlowSmokeShaderMaterial._ShaderMaterial = SlowSmokeShaderMaterial.InstanceShaderMaterial();
 
@@ -179,12 +216,17 @@ export class SlowSmokeShaderMaterial {
         return SlowSmokeShaderMaterial._ShaderMaterial;
     }
 
+    /** 共享材质存在时，每次调用将烟雾动画的 uTime 增加 0.01。 */
     static Update() {
         if(!SlowSmokeShaderMaterial._ShaderMaterial) return;
 
         SlowSmokeShaderMaterial._ShaderMaterial.uniforms.uTime.value += .01
     }
 
+    /**
+     * 将预览烟雾的 uTime 增加 0.01，保持原分辨率。
+     * @param previewMaterial - 包含 uTime 的烟雾预览材质。
+     */
     static UpdatePreview(previewMaterial: ShaderMaterial) {
         previewMaterial.uniforms.uTime.value += .01
     }

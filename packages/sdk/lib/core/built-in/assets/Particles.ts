@@ -1,13 +1,24 @@
 import * as THREE from 'three';
 import * as _Particle from '@/core/libs/three-nebula';
 
+/**
+ * 提供精灵粒子预设。工厂会请求贴图并启动发射器，调用方负责把发射器和精灵交给粒子系统。
+ * @example
+ * const { emitter, body } = Particles.fire({ x: 0, y: 1, z: 0 });
+ * viewer.addParticle(emitter, body, '火焰');
+ */
 export class Particles {
   static DotImageUrl = new URL(import.meta.env.BASE_URL + 'resource/textures/dot.png', import.meta.url).href;
   static SmokeImageUrl = new URL(import.meta.env.BASE_URL + 'resource/textures/smoke.png', import.meta.url).href;
 
+  /** 创建空实例。各粒子预设可直接通过类的静态方法调用。 */
   constructor() { }
 
-  // 烟雾
+  /**
+   * 创建从一点持续上升、随机漂移并逐渐透明的深色烟雾。
+   * @param initPosition - 发射器的初始三维坐标，默认为原点。
+   * @returns 持续发射的 emitter 和使用圆点贴图的精灵 body。
+   */
   static smoke(initPosition = { x: 0, y: 0, z: 0 }) {
     const map = new THREE.TextureLoader().load(Particles.DotImageUrl);
     const material = new THREE.SpriteMaterial({
@@ -61,7 +72,11 @@ export class Particles {
     return {emitter,body};
   }
 
-  // 火焰
+  /**
+   * 创建从一点向上喷射的火焰，粒子在运动中旋转并由亮红变为暗红。
+   * @param initPosition - 火源在粒子系统中的初始位置，默认为原点。
+   * @returns 火焰发射器 emitter 和使用烟雾贴图的精灵 body。
+   */
   static fire(initPosition = { x: 0, y: 0, z: 0 }) {
     const map = new THREE.TextureLoader().load(Particles.SmokeImageUrl);
     const material = new THREE.SpriteMaterial({
@@ -112,7 +127,11 @@ export class Particles {
     return {emitter,body};
   }
 
-  // 火线
+  /**
+   * 沿发射器局部 X 轴上从 5 到 -5 的线段持续生成上升的火焰。
+   * @param initPosition - 火线中心的初始位置，默认为原点。
+   * @returns 采用线形发射区域的 emitter 和火焰精灵 body。
+   */
   static fireLine(initPosition = { x: 0, y: 0, z: 0 }) {
     const map = new THREE.TextureLoader().load(Particles.SmokeImageUrl);
     const material = new THREE.SpriteMaterial({
@@ -170,7 +189,11 @@ export class Particles {
     return {emitter,body};
   }
 
-  // 萤火虫
+  /**
+   * 在边长为 100 的盒状区域内生成随机漂移、从绿色渐变到黄色的萤火虫粒子。
+   * @param initPosition - 发射器的初始位置，默认为原点。
+   * @returns 萤火虫发射器 emitter 和使用圆点贴图的精灵 body。
+   */
   static firefly(initPosition = { x: 0, y: 0, z: 0 }) {
     const map = new THREE.TextureLoader().load(Particles.DotImageUrl);
     const material = new THREE.SpriteMaterial({
@@ -226,7 +249,11 @@ export class Particles {
     return {emitter,body};
   }
 
-  // 烟花
+  /**
+   * 从半径为 1 的球形区域持续发射烟花粒子，粒子向上散开后逐渐缩小。
+   * @param initPosition - 发射区域中心的初始位置，默认为原点。
+   * @returns 烟花发射器 emitter 和使用加法混合的精灵 body。
+   */
   static fireworks(initPosition = { x: 0, y: 0, z: 0 }) {
     const map = new THREE.TextureLoader().load(Particles.DotImageUrl);
     const material = new THREE.SpriteMaterial({

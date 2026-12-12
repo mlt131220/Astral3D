@@ -1,10 +1,7 @@
-/**
- * 性能状态监视器，基于stats.js
- * 默认展示全部面板
- */
 import ThreeStats from 'three/examples/jsm/libs/stats.module.js';
 import Viewer from "@/core/viewer/Viewer.ts";
 
+/** 利用 Viewer 的渲染事件驱动 stats.js 采样，默认显示所有可用面板。 */
 export class Stats {
     private viewer: Viewer;
     private threeStats: ThreeStats;
@@ -19,6 +16,10 @@ export class Stats {
         afterRender: null,
     }
 
+    /**
+     * 创建面板并注册渲染监听器，容器由调用方挂载。
+     * @param viewer - 提供渲染开始和结束事件的视图。
+     */
     constructor(viewer: Viewer) {
         this.viewer = viewer;
         this.threeStats = new ThreeStats();
@@ -28,20 +29,33 @@ export class Stats {
         this.init();
     }
 
+    /**
+     * 获取性能面板的挂载节点。
+     * @returns 包含各项统计画布的容器。
+     */
     get domElement():HTMLElement {
         return this.threeStats.dom;
     }
 
+    /**
+     * 查询监视器的显示开关。
+     * @returns 是否显示并采样，初始为 true。
+     */
     get visible(){
         return this._visible;
     }
 
+    /**
+     * 切换整个监视器的显示状态。
+     * @param visible - 设为 false 时隐藏容器并暂停采样。
+     */
     set visible(visible:boolean) {
         this._visible = visible;
 
         this.domElement.style.display = visible ? "block" : 'none';
     }
 
+    /** 注册渲染前后的采样回调。构造时已注册，重复调用会增加监听器。 */
     initEvent(){
         this.fns.beforeRender = () => {
             if(!this.visible) return;
@@ -58,6 +72,7 @@ export class Stats {
         this.viewer.addEventListener("afterRender",this.fns.afterRender);
     }
 
+    /** 显示全部统计画布，并把每块画布设为宽 5rem、高 3rem。 */
     init(){
         const canvases = this.domElement.querySelectorAll("canvas");
         canvases.forEach(canvas => {
@@ -67,6 +82,10 @@ export class Stats {
         });
     }
 
+    /**
+     * 切换到单个面板并记住选择。
+     * @param type - 从 0 开始的面板索引，或帧率 fps、耗时 ms、内存 mb。内存面板依赖浏览器支持。
+     */
     showPanel(type: number | 'fps' | 'ms' | 'mb') {
         if (typeof type === 'number') {
             this.threeStats.showPanel(type);
@@ -90,6 +109,10 @@ export class Stats {
         }
     }
 
+    /**
+     * 在全部面板和单个面板之间切换。
+     * @param show - true 显示全部，false 恢复上次选择的面板，默认恢复第一块。
+     */
     showAllPanels(show:boolean) {
         const canvases = this.domElement.querySelectorAll("canvas");
         canvases.forEach(canvas => {
@@ -101,6 +124,7 @@ export class Stats {
         }
     }
 
+    /** 移除渲染监听器并释放统计实例。已挂载的容器由调用方移除。 */
     dispose(){
         if(this.fns.beforeRender){
             this.viewer.removeEventListener("beforeRender",this.fns.beforeRender);

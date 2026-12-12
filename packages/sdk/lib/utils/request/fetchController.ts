@@ -1,9 +1,9 @@
 /**
- * 创建一个handlerFetch
- *
- * @param limit 并发控制 
- * @param timeout 超时设
- * @return function 返回一个函数
+ * 创建共用并发队列的请求函数，达到上限后按提交顺序等待。
+ * @param limit - 同时执行的请求数上限，应为正整数，0 按 1 处理。
+ * @param timeout - 默认超时毫秒数，false 或 0 禁用，true 按 1 毫秒处理。
+ * @returns 接收 URL 和选项对象的函数。请传入选项对象，通过 onSuccess 和 onError 接收结果。
+ * 非零的 options.timeout 覆盖默认值。超时会尝试中止请求，并将“请求超时”传给 onSuccess。
  */
 export function fetchController(limit: number, timeout: number | boolean) {
     limit = limit || 1;

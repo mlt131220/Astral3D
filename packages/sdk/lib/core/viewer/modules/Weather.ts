@@ -17,12 +17,17 @@ let _rainConfigChangeFn: any = null;
 let _snowConfigChangeFn: any = null;
 let _objectAddedFn: any = null;
 
+/** 根据项目的天气配置管理场景雾、降雨、降雪和物体表面积雪。 */
 export class Weather {
     private viewer: Viewer;
     rain: Rain | null = null;
     snow: Snow | null = null;
     snowingMaterialObj: THREE.Mesh[] = [];
 
+    /**
+     * 订阅雾、雨、雪的配置变更以及场景对象添加信号。
+     * @param viewer - 承载天气效果并提供相机控制器的视口。
+     */
     constructor(viewer: Viewer) {
         this.viewer = viewer;
 
@@ -39,6 +44,10 @@ export class Weather {
         useAddSignal("objectAdded", _objectAddedFn);
     }
 
+    /**
+     * 降雪和积雪均启用时，为新加入的对象及其可见且未被忽略的子对象应用积雪材质。
+     * @param object - 新加入场景的对象，作为本次遍历的根节点。
+     */
     objectAdded(object) {
         const {enabled, accumulation} = App.project.getKey("weather.snow");
 
@@ -50,7 +59,7 @@ export class Weather {
     }
 
     /**
-     * 场景雾效设置项变更
+     * 按项目配置创建或更新线性雾、指数平方雾，禁用时清空场景雾，随后重绘视口。
      */
     sceneFogSettingsChanged() {
         const fog = App.project.getKey("weather.fog")
@@ -85,7 +94,7 @@ export class Weather {
     }
 
     /**
-     * 场景雨效设置项变更
+     * 按项目配置创建或更新降雨对象。关闭已有雨效时释放降雨对象并重绘视口。
      */
     sceneRainSettingsChanged() {
         const {enabled, speed, color, size, radian, alpha} = App.project.getKey("weather.rain");
@@ -122,7 +131,8 @@ export class Weather {
     }
 
     /**
-     * 替换材质贴图增加雪堆积
+     * 将带贴图或颜色的材质替换为积雪着色器，把原材质保存在 `obj.metaData.material` 中。
+     * @param obj - 待应用积雪的场景对象，缺少可用材质时跳过。
      */
     replaceSnowMaterial(obj) {
         if (!obj.material) return;
@@ -162,7 +172,7 @@ export class Weather {
     }
 
     /**
-     * 初始化替换材质贴图增加雪堆积
+     * 重置积雪对象列表，遍历场景中可见且未被忽略的子节点并替换符合条件的材质。
      */
     initSnowMap() {
         this.snowingMaterialObj = [];
@@ -173,7 +183,7 @@ export class Weather {
     }
 
     /**
-     * 关闭雪，还原贴图
+     * 恢复所有已记录对象的原材质，移除备份引用并清空积雪对象列表。当前不销毁替换下来的着色器材质。
      */
     removeSnowMap() {
         for (let i = this.snowingMaterialObj.length - 1; i >= 0; i--) {
@@ -199,7 +209,7 @@ export class Weather {
     }
 
     /**
-     * 场景雪效设置项变更
+     * 按项目配置创建或更新降雪并切换积雪材质。关闭已有雪效时释放降雪对象、恢复原材质并重绘。
      */
     sceneSnowSettingsChanged() {
         const {enabled, speed, size, density, alpha, accumulation} = App.project.getKey("weather.snow");
@@ -244,9 +254,9 @@ export class Weather {
     }
 
     /**
-     * 更新天气效果
-     * @param deltaTime
-     * @return {boolean} 是否需要调用viewport.render()
+     * 推进雨雪动画。启用积雪时，每次更新还会按降雪速度递增积雪材质的时间参数。
+     * @param deltaTime - 传递给雨雪动画的时间间隔，单位为秒。
+     * @returns 存在降雨或降雪对象时为 `true`，表示视口需要重绘。
      */
     update(deltaTime) {
         let needRender = false;
@@ -280,6 +290,7 @@ export class Weather {
         return needRender;
     }
 
+    /** 取消雾、雨、雪的配置订阅并释放雨雪对象。需要保留场景时可先调用 `removeSnowMap` 恢复原材质。 */
     dispose() {
         useRemoveSignal("sceneFogSettingsChanged", _fogConfigChangeFn);
         _fogConfigChangeFn = null;

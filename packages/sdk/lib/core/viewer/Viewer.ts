@@ -167,6 +167,7 @@ let events: EventHandlers = {
 // UUID 到事件的映射
 const uuidEventMap: Map<string, Map<string, { name: string, fn: Function }[]>> = new Map();
 
+/** 使用 `App` 共享场景与相机的主视口，负责渲染循环、交互拾取、编辑辅助和场景脚本。 */
 export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	public container: HTMLElement;
 	public options: IViewerSetting;
@@ -189,6 +190,11 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	//整个主场景的box3
 	public sceneBox3 = new THREE.Box3();
 
+	/**
+	 * 将当前实例注册为 `App.viewer`，挂载渲染器、创建功能模块并启动动画循环和尺寸监听。
+	 * `viewerInitCompleted` 信号在同步初始化完成时派发，不等待环境贴图或引擎 WebAssembly 加载。
+	 * @param options - 视口配置，与默认选项深度合并。缺少容器时自动创建，默认开启网格和脚本，关闭编辑模式。
+	 */
 	constructor(options: IViewerSetting) {
 		super();
 
@@ -256,15 +262,16 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 获取编辑态配置
+	 * 读取视口的编辑模式配置。
+	 * @returns `options.edit` 的原始引用，直接修改其字段不会触发设置器。
 	 */
 	get edit(): IViewerEdit {
 		return this.options.edit as IViewerEdit;
 	}
 
 	/**
-	 * 设置编辑态配置
-	 * @param config
+	 * 合并编辑配置。配置发生变化时按 `gizmo` 创建或移除变换控制器及其辅助对象。
+	 * @param config - 要合并的编辑选项。变换控制器会将平移、旋转和缩放操作写入命令历史。
 	 */
 	set edit(config: IViewerEdit) {
 		if (!config) return;
@@ -345,14 +352,16 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 获取是否启用脚本运行
+	 * 读取场景脚本的配置开关。
+	 * @returns 当前 `options.enableScript` 的值，未设置时返回 `false`。
 	 */
 	get enableScript() {
 		return this.options.enableScript || false;
 	}
 
 	/**
-	 * 设置是否启用脚本运行
+	 * 请求安装或卸载场景脚本。此设置器不写回 `options.enableScript`，安装和卸载仍检查原配置。
+	 * @param enable - 传 `true` 请求安装，传 `false` 请求卸载。与配置值相同时直接返回。
 	 */
 	set enableScript(enable: boolean) {
 		if (enable === this.enableScript) return;
@@ -365,7 +374,8 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 创建默认渲染引擎
+	 * 按项目中的抗锯齿、色调映射、阴影和 XR 配置创建 WebGL 渲染器。
+	 * @returns 新渲染器。视口模块已初始化时，会先调用 `engineCreated` 替换原渲染器。
 	 */
 	createEngine() {
 		const renderConfig = App.project.getKey("renderer");
@@ -391,8 +401,9 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 创建渲染引擎后
-	 * @param newRenderer
+	 * 安装渲染器并启动动画循环，连接相机控制器，初始化后处理、方向辅助器和 CSS 图层。
+	 * 替换其他渲染器时，先停止旧循环、释放旧渲染器及环境预过滤生成器，再移除旧画布。
+	 * @param newRenderer - 接管视口绘制的 WebGL 渲染器，画布插入容器首位。
 	 */
 	engineCreated(newRenderer: THREE.WebGLRenderer) {
 		if (this.renderer && this.renderer !== newRenderer) {
@@ -456,8 +467,7 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 初始化网格
-	 * @protected
+	 * 按网格尺寸、分段数和配色重建场景网格，释放原网格子对象并重绘视口。
 	 */
 	initGrid() {
 		if (!this.grid) {
@@ -485,7 +495,8 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 初始化功能模块
+	 * 创建视口功能模块并注册相机更新和场景信号，编辑模式下还会挂载变换辅助对象。
+	 * @returns 本次创建的模块集合，包含交互控制器、插件管理器、天气、粒子和渲染效果等实例。
 	 */
 	initModules() {
 		const controls = new CameraControls(this.camera);
@@ -569,7 +580,10 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 加载默认环境和背景
+	 * 加载 `options.hdr` 指定的全景环境。未配置地址时直接返回，不触发回调。
+	 * @param setBg - 是否同时设置场景背景，默认为 `true`。
+	 * @param onLoad - 应用反射映射并派发 `sceneGraphChanged` 后接收纹理的回调。
+	 * @param onError - 资源加载失败时接收错误的回调。
 	 */
 	loadEnv(setBg: boolean = true, onLoad?: (texture: THREE.Texture) => void, onError?: (error: Error) => void) {
 		if (!this.options.hdr) return;
@@ -590,7 +604,7 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 初始化事件监听
+	 * 在视口容器上绑定指针按下、指针移动、触摸开始和双击事件。释放事件在按下后绑定到文档。
 	 */
 	initEvent() {
 		Fn.pointerdown = this.onPointerDown.bind(this);
@@ -604,9 +618,11 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 组装脚本（支持热更新）
-	 * @param uuids 传入此参数则仅组装此数组下Object.uuid的脚本
-	 * @param filterName 传入此参数则仅组装此数组下Object.uuid的脚本中name匹配的脚本
+	 * 脚本开关开启时先卸载匹配的旧监听，再以场景对象为 `this` 执行脚本并绑定事件。
+	 * 脚本源码在当前页面上下文中执行，只应安装可信脚本。首次安装还会注册窗口键盘事件。
+	 * @param uuids - 单个对象 UUID 或 UUID 列表。省略时处理 `App.scripts` 中的所有对象。
+	 * @param filterName - 精确匹配的脚本名称，默认为空字符串，处理目标对象的全部脚本。
+	 * @throws 脚本编译或初始化期间抛出的错误会中断安装。
 	 */
 	installScripts(uuids?: string | string[], filterName: string = "") {
 		if (!this.enableScript) return;
@@ -732,9 +748,9 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 按 object UUID 卸载脚本（热更新用）
-	 * @param uuid 传入此参数则仅卸载此Object.uuid的脚本
-	 * @param filterName 传入此参数则仅卸载此Object.uuid的脚本中name匹配的脚本
+	 * 移除指定对象上匹配脚本的视口事件监听和登记记录，保留 `App.scripts` 中的脚本源码。
+	 * @param uuid - 挂载脚本的场景对象 UUID。
+	 * @param filterName - 要卸载的脚本名称，默认为空字符串，卸载该对象的全部脚本。
 	 */
 	uninstallScriptsByUuid(uuid: string, filterName: string = "") {
 		if (!uuidEventMap.has(uuid)) return;
@@ -781,7 +797,7 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 卸载所有脚本
+	 * 仅在脚本开关关闭时卸载全部脚本监听，清空事件登记并移除窗口键盘监听。
 	 */
 	unInstallScripts() {
 		if (this.enableScript) return;
@@ -807,7 +823,7 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 加载离线场景包
+	 * 预留的离线场景加载入口，当前不会发起请求或修改场景。
 	 */
 	loadOfflineScene() {
 		// const requestConfig = App.config.getKey('request');
@@ -815,14 +831,14 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 计算整个场景的Box3
+	 * 遍历主场景计算世界坐标系下的轴对齐包围框，就地更新 `sceneBox3`。
 	 */
 	computedSceneBox3() {
 		this.sceneBox3.setFromObject(this.scene);
 	}
 
 	/**
-	 * 更新相机宽高比
+	 * 根据容器宽高比调整已登记的透视相机，并刷新所有已登记相机的投影矩阵和辅助对象。
 	 */
 	updateAspectRatio() {
 		for (const uuid in App.cameras) {
@@ -842,8 +858,9 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 获取射线选中
-	 * @param point
+	 * 用视口自身的相机拾取场景对象、辅助拾取器和粒子。锁定对象时限制主场景的遍历范围。
+	 * @param point - 相对容器的归一化位置，左上角为 (0, 0)，右下角为 (1, 1)。
+	 * @returns 按距离由近到远排列的射线交点，未命中时为空数组。交点中的对象尚未替换为代理对象。
 	 */
 	getIntersects(point: THREE.Vector2) {
 		const mouse = new THREE.Vector2();
@@ -881,7 +898,7 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 处理点击
+	 * 按下和释放位置完全相同时派发 `intersectionsDetected` 并重绘。命中时还会对最近对象或其代理派发 `onPick`。
 	 */
 	handleClick() {
 		if (onDownPosition.distanceTo(onUpPosition) === 0) {
@@ -903,8 +920,8 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 处理鼠标按下
-	 * @param event
+	 * 转发 `onPointerDown`，阻止默认动作，记录按下位置并在文档上监听指针释放。
+	 * @param event - 容器收到的原始指针按下事件，使用其客户端坐标计算拾取位置。
 	 */
 	onPointerDown(event: PointerEvent) {
 		this.dispatchEvent({ type: "onPointerDown", event });
@@ -917,8 +934,8 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 处理鼠标抬起
-	 * @param event
+	 * 转发 `onPointerUp`，根据释放位置判断点击并解除本次文档监听。
+	 * @param event - 文档收到的原始指针释放事件。
 	 */
 	onPointerUp(event: PointerEvent) {
 		this.dispatchEvent({ type: "onPointerUp", event });
@@ -931,16 +948,16 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 处理鼠标移动
-	 * @param event
+	 * 将指针移动转发为视口的 `onPointerMove` 事件。
+	 * @param event - 容器收到的原始指针移动事件。
 	 */
 	onPointerMove(event: PointerEvent) {
 		this.dispatchEvent({ type: "onPointerMove", event });
 	}
 
 	/**
-	 * 处理触屏按下
-	 * @param event
+	 * 转发 `onTouchStart`，记录首个变化触点的位置并在文档上监听触摸结束。
+	 * @param event - 包含本次新增触点的触摸开始事件。
 	 */
 	onTouchStart(event: TouchEvent) {
 		this.dispatchEvent({ type: "onTouchStart", event });
@@ -953,8 +970,8 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 处理触屏释放
-	 * @param event
+	 * 转发 `onTouchEnd`，用首个变化触点的释放位置判断点击并解除本次文档监听。
+	 * @param event - 包含本次释放触点的触摸结束事件。
 	 */
 	onTouchEnd(event: TouchEvent) {
 		this.dispatchEvent({ type: "onTouchEnd", event });
@@ -968,8 +985,8 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 处理双击
-	 * @param event
+	 * 双击命中时先向最近的原始对象派发聚焦信号，再将其代理或对象本身作为 `onDoubleClick` 的目标。
+	 * @param event - 提供双击位置的原始指针事件。
 	 */
 	onDoubleClick(event: PointerEvent) {
 		const array = getMousePosition(this.container, event.clientX, event.clientY);
@@ -988,7 +1005,8 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 循环动画
+	 * 累积帧间隔，达到项目帧率对应的时间后更新动画、控制器、天气、着色器和粒子。
+	 * `afterAnimation` 的 `toBeRender` 回调可覆盖本次重绘决定。写实模式下还会推进路径追踪采样。
 	 */
 	animate() {
 		this.timer.update();
@@ -1058,7 +1076,7 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 初始化光线路径追踪模拟
+	 * 仅在写实模式下用主场景和视口自身的相机初始化或重设路径追踪器。
 	 */
 	initPT() {
 		if (App.viewportShading === "realistic") {
@@ -1066,24 +1084,28 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 		}
 	}
 
+	/** 写实模式下将场景背景变化同步到已初始化的路径追踪器。 */
 	updatePTBackground() {
 		if (App.viewportShading === "realistic") {
 			this.pathtracer?.setBackground();
 		}
 	}
 
+	/** 写实模式下将环境贴图变化同步到已初始化的路径追踪器。 */
 	updatePTEnvironment() {
 		if (App.viewportShading === "realistic") {
 			this.pathtracer?.setEnvironment();
 		}
 	}
 
+	/** 写实模式下刷新路径追踪器使用的场景材质。 */
 	updatePTMaterials() {
 		if (App.viewportShading === "realistic") {
 			this.pathtracer?.updateMaterials();
 		}
 	}
 
+	/** 写实模式下执行一次路径追踪采样，并通过 `pathTracerUpdated` 派发当前采样数。 */
 	updatePT() {
 		if (App.viewportShading === "realistic") {
 			this.pathtracer?.update();
@@ -1092,7 +1114,9 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 渲染场景帧
+	 * 绘制主场景或后处理结果，叠加适用的编辑辅助、CSS 图层和方向辅助器。
+	 * 绘制前后派发 `beforeRender` 和 `afterRender`，再通过 `sceneRendered` 上报耗时，单位为毫秒。
+	 * @param delta - 当前帧间隔，单位为秒，省略时使用视口计时器记录的间隔。
 	 */
 	render(delta?: number) {
 		if (!this.renderer) return;
@@ -1134,7 +1158,8 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 销毁
+	 * 在 `beforeDestroy` 和 `afterDestroy` 之间移除部分容器监听并释放提供 `dispose` 的模块，随后尝试卸载脚本。
+	 * 此方法未停止渲染器的动画循环，也未释放渲染器或移除画布。
 	 */
 	dispose() {
 		this.dispatchEvent({ type: "beforeDestroy" });
@@ -1162,9 +1187,10 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	/* -----------------暂时放在Viewer下的工具方法-------------------- */
 
 	/**
-	 * 添加粒子
-	 * @emitter 粒子发射器
-	 * @body 粒子主体
+	 * 注册精灵粒子发射器，并通过 `AddObjectCommand` 将包装后的粒子对象加入场景。
+	 * @param emitter - 驱动粒子发射的实例。
+	 * @param body - 按粒子对象 UUID 缓存的精灵或网格。
+	 * @param name - 新粒子对象的名称，默认为 `Particles`。
 	 */
 	addParticle(emitter: Emitter, body: THREE.Sprite | THREE.Mesh, name: string = "Particles") {
 		const particleEmitter = new ParticleEmitter(emitter);
@@ -1178,8 +1204,9 @@ export default class Viewer extends THREE.EventDispatcher<ViewerEventMap> {
 	}
 
 	/**
-	 * 获取画布的截屏图片
-	 * @returns Promise<HTMLImageElement> 截屏的图片对象
+	 * 隐藏方向辅助器元素后重绘并截取 WebGL 画布，不包含 CSS 图层。成功时重新显示辅助器并重绘。
+	 * 使用完图片后由调用方释放 `image.src` 对应的对象 URL。
+	 * @returns 设置图片地址后即解析的 Promise，不等待图片解码。画布未生成图像数据时拒绝并跳过显示恢复。
 	 */
 	getViewportImage() {
 		return new Promise<HTMLImageElement>((resolve, rejcet) => {

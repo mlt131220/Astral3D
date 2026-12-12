@@ -136,12 +136,8 @@ class ElementProxy {
 
 let cadDialogMoveFn;
 /**
- * dxf对象的查看器类
- * @param {any} data - dxf对象
- * @param {HTMLCanvasElement} canvas - three 画布
- * @param {Number} width - 渲染画布的宽度，以像素为单位
- * @param {Number} height - 渲染画布的高度，以像素为单位
- * @constructor
+ * 在指定画布上显示解析后的 DXF 图纸并同步标记状态。
+ * 支持离屏画布时由 Worker 绘制，否则在主线程绘制。
  */
 class DxfViewer {
     private worker:Worker | undefined;
@@ -160,6 +156,14 @@ class DxfViewer {
         }
     })
 
+    /**
+     * 启动图纸绘制，并观察画布父元素的尺寸变化以调整视图。
+     * @param data - 已由 DxfParser 解析的图纸数据。
+     * @param canvas - 已挂到父容器的画布。离屏模式会将画布控制权转给 Worker。
+     * @param width - 画布初始宽度，单位为像素。
+     * @param height - 画布初始高度，单位为像素。
+     * @param onComplete - 绘制模块报告初始化完成时调用的回调。
+     */
     constructor(data: any, canvas: HTMLCanvasElement, width: number, height: number, onComplete?:()=>void) {
         //console.log('dxf data:', data);
         canvas.style.width = `${width}px`;
@@ -275,7 +279,10 @@ class DxfViewer {
         this.resizeObserver.observe(canvas.parentElement as HTMLDivElement);
     }
 
-    // 触发signal
+    /**
+     * 将绘制模块发出的 dispatch 消息转发给 SDK 信号系统，忽略其他类型。
+     * @param args - 含 type、信号名 name 和按顺序展开的参数数组 data 的消息。
+     */
     handleSignal(args){
         const {type,name,data} = args;
         switch (type) {
@@ -285,7 +292,13 @@ class DxfViewer {
         }
     }
 
-    // 调用drawShare中的方法,data为传入的参数，对象展示
+    /**
+     * 请求图纸绘制模块执行指定操作。离屏模式通过消息异步转发，两种模式均不返回执行结果。
+     * @param methodName - 绘制模块提供的操作名，例如 setLayerVisible 或 resetCamera。
+     * @param data - 传给绘制方法的参数对象，默认空对象。离屏模式要求参数可由 Worker 消息传输。
+     * @example
+     * viewer.callMethod('setLayerVisible', { layerName: '墙体', visible: false });
+     */
     callMethod(methodName:string, data:any = {}){
         if(this.worker){
             this.worker.postMessage({
@@ -297,6 +310,7 @@ class DxfViewer {
         }
     }
 
+    /** 终止离屏线程并解除尺寸信号，或销毁主线程绘制模块，最后断开容器尺寸观察。 */
     dispose() {
         if(this.worker){
             this.worker.terminate();
@@ -309,12 +323,18 @@ class DxfViewer {
     }
 
     /* ------------------- 需要共同实现的标记相关方法 ------------------------- */
-    // 获取选中的标记
+    /**
+     * 读取绘制模块同步到查看器的选中状态。
+     * @returns 选中矩形的数组下标，未选中时为 -1，首次同步前可能为 undefined。
+     */
     get selectRectIndex(){
         return this.middleObject.selectRectIndex;
     }
 
-    // 删除选中的标记
+    /**
+     * 当前标记含 id 时向绘制模块发送删除请求。
+     * 请求使用 elementId，绘制模块按 modelUuid 匹配，调用后应核对实际标记列表。
+     */
     deleteRect(){
         const id = this.middleObject.selectRect?.id;
         if(!id) return;
@@ -325,7 +345,10 @@ class DxfViewer {
         })
     }
 
-    // 根据模型选中对应标记
+    /**
+     * 向绘制模块请求选中模型关联的矩形标记。
+     * @param uuid - 作为 elementId 转发的模型标识。当前绘制模块读取 modelUuid，标识未匹配时会清除原选区。
+     */
     selectRect(uuid:string){
         this.callMethod('callModuleMethod',{
             moduleName: "drawRect", methodName: "setSelect",elementId:uuid

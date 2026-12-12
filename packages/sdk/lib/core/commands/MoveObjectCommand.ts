@@ -3,19 +3,29 @@ import { useDispatchSignal } from "@/hooks";
 import App from "../app/App";
 
 /**
- * @param object THREE.Object3D
- * @param newParent THREE.Object3D
- * @param newBefore THREE.Object3D
- * @constructor
+ * 调整对象的父节点或同级顺序。移动保留局部变换，换父节点后世界变换可能改变。
  */
 class MoveObjectCommand extends Command {
+    /** 需要移动的对象。 */
     public object;
+    /** 移动前的父节点。 */
     public oldParent;
+    /** 对象在原父节点中的子级索引，从 0 开始。 */
     public oldIndex;
+    /** 移动后的父节点，可以与原父节点相同。 */
     public newParent;
+    /** 移除对象后在目标子级列表中的插入索引，从 0 开始。 */
     public newIndex;
+    /** 构造时用于确定插入位置的后继节点，历史记录仅保存计算出的索引。 */
     public newBefore;
 
+	/**
+	 * 记录原位置并计算目标索引。同级后移时会扣除移出对象留下的位置。
+	 * @param object - 已挂载到父节点的对象。
+	 * @param newParent - 接收对象的目标父节点。
+	 * @param newBefore - 要紧跟在对象之后的目标子节点，传入 undefined 时追加到末尾。
+	 * @throws 若对象的 parent 为 null，读取原位置时会抛出 TypeError。
+	 */
 	constructor(object, newParent, newBefore ) {
 		super();
 
@@ -40,6 +50,7 @@ class MoveObjectCommand extends Command {
 		this.newBefore = newBefore;
 	}
 
+	/** 从原父节点移出对象，插入目标位置并通知场景树更新。 */
 	execute() {
 		this.oldParent.remove(this.object);
 
@@ -66,6 +77,7 @@ class MoveObjectCommand extends Command {
         useDispatchSignal("sceneGraphChanged");
 	}
 
+	/** 将对象移回原父节点的原索引并通知场景树更新。 */
 	undo() {
 		this.newParent.remove(this.object);
 
@@ -92,6 +104,10 @@ class MoveObjectCommand extends Command {
         useDispatchSignal("sceneGraphChanged");
 	}
 
+	/**
+	 * 保存移动前后的挂载位置。
+	 * @returns 含对象 UUID、新旧父节点 UUID 和对应子级索引的命令记录。
+	 */
 	toJSON() {
 		const output = super.toJSON();
 
@@ -104,6 +120,10 @@ class MoveObjectCommand extends Command {
 		return output;
 	}
 
+	/**
+	 * 按 UUID 关联场景对象并恢复两处索引。任一父节点缺失时以当前场景替代该节点。
+	 * @param json - 记录对象和两处挂载位置的移动命令数据。
+	 */
 	fromJSON(json) {
 		super.fromJSON(json);
 

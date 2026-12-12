@@ -6,11 +6,12 @@ export * from "./Stats";
 export * from "./controls";
 
 /**
- * 获取对象到父对象的路径(结果不包含parentObject)
- * @param parentObject
- * @param object
- * @param attr 对象属性名
- * @param splitter 路径分隔符
+ * 沿父链收集属性，按从上到下的顺序拼接路径。找不到指定祖先时从根节点开始。
+ * @param parentObject - 路径中排除的祖先节点。
+ * @param object - 路径末端对象。
+ * @param attr - 每个节点提供路径片段的属性名，默认为 name。
+ * @param splitter - 路径分隔符，默认为斜杠。
+ * @returns 拼接后的路径。两节点相同时直接返回该属性值，任一节点缺失时返回空字符串。
  */
 export function getParentPath(parentObject:Object3D,object:Object3D,attr = 'name',splitter = '/'){
     if(!parentObject || !object) return '';
@@ -34,10 +35,11 @@ export function getParentPath(parentObject:Object3D,object:Object3D,attr = 'name
 }
 
 /**
- * 获取鼠标按下的位置
- * @param dom
- * @param x
- * @param y
+ * 将视口坐标换算成相对元素左上角的比例坐标。
+ * @param dom - 用于测量边界的元素。
+ * @param x - 鼠标的 clientX，单位为 CSS 像素。
+ * @param y - 鼠标的 clientY，单位为 CSS 像素。
+ * @returns 依次为向右、向下的比例，元素外的点可超出 0 到 1。
  */
 export function getMousePosition(dom: HTMLElement, x: number, y: number) {
     const rect = dom.getBoundingClientRect();
@@ -45,7 +47,9 @@ export function getMousePosition(dom: HTMLElement, x: number, y: number) {
 }
 
 /**
- * InstancedMesh 解出所有 mesh
+ * 为每个实例创建共享原几何体和材质的网格，仅写入世界矩阵。
+ * @param instancedMesh - 已更新 matrixWorld 的实例化网格。
+ * @returns 按实例索引排列的网格数组，局部变换仍为默认值。
  */
 export function getMeshByInstancedMesh(instancedMesh:InstancedMesh){
     const meshes:Mesh[] = [];
@@ -77,35 +81,45 @@ export function getMeshByInstancedMesh(instancedMesh:InstancedMesh){
 }
 
 /**
- * 判断是否是group,因为导入有可能存在被定义为Object3D类型的group
+ * 识别分组，兼容导入后类型为 Object3D 的父节点。
+ * @param object3D - 要检查的场景节点。
+ * @returns 节点标记为 Group 或至少有一个子节点时为 true。
  */
 export function isGroup(object3D:Object3D){
     return (object3D.isGroup || object3D.children.length > 0)
 }
 
 /**
- * 判断是否是代理粒子发射器的3D对象
+ * 检查节点是否代理粒子发射器。
+ * @param object - 候选节点，可为 null。
+ * @returns Particle 节点的 emitter 属性，类型不符时为 false，输入为空时为 null。
  */
 export function isParticleObject(object:Object3D | null){
     return object && object.type === "Particle" && object.emitter;
 }
 
 /**
- * 判断是否是Billboard 3D对象
+ * 检查节点是否为带配置的广告牌。
+ * @param object - 候选节点，可为 null。
+ * @returns Billboard 节点的 options 属性，类型不符时为 false，输入为空时为 null。
  */
 export function isBillboardObject(object:Object3D | null){
     return object && object.type === "Billboard" && object.options;
 }
 
 /**
- * 判断是否是HtmlPanel 3D对象
+ * 检查 HTML 面板或 HTML 精灵关联的元素。
+ * @param object - 候选节点，可为 null。
+ * @returns 命中标记时返回 element 属性，否则返回假值。
  */
 export function isHtmlPanelObject(object:Object3D | null){
     return object && (object.isHtmlPanel || object.isHtmlSprite) && object.element;
 }
 
 /**
- * 获取场景/物体中的所有动画
+ * 按遍历顺序汇总根节点和全部后代的 animations 条目。
+ * @param object - 遍历起点，默认为 App.scene。
+ * @returns 保留原始动画引用和重复项的新数组。
  */
 export function getAnimations(object = App.scene) {
     const animations: any = [];
@@ -118,7 +132,9 @@ export function getAnimations(object = App.scene) {
 }
 
 /**
- * 获取场景/物体中的所有动画剪辑
+ * 遍历节点子树，收集动画剪辑，并从 AnimationAction 提取关联剪辑。
+ * @param object - 包含在遍历中的根节点，默认为 App.scene。
+ * @returns 按遍历顺序排列的剪辑数组，同一剪辑可重复出现。
  */
 export function getAnimationClips(object:Object3D = App.scene) {
     const animations: any = [];

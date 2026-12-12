@@ -15,11 +15,17 @@ interface IRainOption {
     alpha: number,
 }
 
+/** 跟随相机观察目标移动的降雨平面，由 Weather 负责加入场景和逐帧更新。 */
 export default class Rain{
     options: IRainOption;
     mesh:THREE.Mesh;
     controls: CameraControls;
 
+    /**
+     * 合并雨效参数并创建平面，按当前相机位置计算初始高度。
+     * @param option - 雨丝速度、颜色、大小、倾斜角和透明度。radian 传入角度值，写入着色器时转换为弧度。
+     * @param controls - 提供相机位置和观察目标的视口控制器。
+     */
     constructor(option: IRainOption, controls: CameraControls) {
         const defaultOption: IRainOption = {
             speed: 0.4,
@@ -38,6 +44,10 @@ export default class Rain{
         this.updatePosition();
     }
 
+    /**
+     * 根据当前配置创建使用噪声着色器的降雨平面。
+     * @returns 宽高各为 200 个场景单位的新网格，调用方负责挂载。
+     */
     createMesh(){
         const geometry = new THREE.PlaneGeometry(200, 200);
 
@@ -114,6 +124,7 @@ export default class Rain{
         return new THREE.Mesh(geometry, material);
     }
 
+    /** 让平面中心在 XZ 方向跟随观察目标。相机高度低于 100 时平面高度设为 -100，否则设为 0。 */
     updatePosition() {
         if (this.controls && this.mesh) {
             const position = this.controls.getPosition(new THREE.Vector3());
@@ -127,6 +138,10 @@ export default class Rain{
         }
     }
 
+    /**
+     * 合并传入字段并同步同名着色器参数。
+     * @param option - 要变更的雨效参数，颜色会转换为 Three.js 颜色，倾斜角按度输入。
+     */
     updateOptions(option) {
         const material = <THREE.ShaderMaterial>this.mesh.material;
         for (const key in option) {
@@ -148,6 +163,10 @@ export default class Rain{
         }
     }
 
+    /**
+     * 更新降雨平面的位置和着色器累计时间。
+     * @param deltaTime - 自上次更新经过的秒数。
+     */
     update(deltaTime){
         this.updatePosition();
 
@@ -156,6 +175,7 @@ export default class Rain{
         }
     }
 
+    /** 释放降雨平面的几何体和材质，并从父节点移除网格。 */
     dispose(){
         this.mesh.geometry.dispose();
         (<THREE.Material>this.mesh.material).dispose();

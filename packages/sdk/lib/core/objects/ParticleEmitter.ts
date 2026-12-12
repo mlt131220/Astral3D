@@ -11,8 +11,8 @@ import {ObjectLoader} from '@/core/loader/ObjectLoader';
 import {useAddSignal, useDispatchSignal, useRemoveSignal} from '@/hooks';
 
 /**
- * 获取默认粒子配置
- * @description 以函数调用的方式返回，避免在模块外被引用
+ * 为发射器创建属性、初始化器和粒子行为的默认配置。
+ * @returns 每次独立创建的配置对象，初始发射位置为原点，发射次数和寿命不限。
  */
 export const getDefaultParticleConfig = (): IParticle.Config => ({
   attr: {
@@ -150,11 +150,16 @@ export const getDefaultParticleConfig = (): IParticle.Config => ({
 })
 
 let _handleAddToParticleSystemFn, _handleParticleCreatedFn;
+/** 让粒子发射器在场景树中可选、可变换，并将粒子渲染对象的拾取结果关联到此代理。 */
 class ParticleEmitter extends THREE.Object3D {
   emitter: Particle.Emitter;
   
   isEmitterProxy = true;
 
+  /**
+   * 从发射器读取初始变换，安装属性代理并订阅粒子创建事件。
+   * @param emitter - 要代理的发射器实例。加入粒子系统的操作由外部负责。
+   */
   constructor(emitter: Particle.Emitter) {
     super();
 
@@ -170,6 +175,7 @@ class ParticleEmitter extends THREE.Object3D {
     this.initEvent();
   }
 
+  /** 为已有粒子的渲染对象设置 proxy，再监听发射器加入系统和新粒子创建。构造时自动调用。 */
   initEvent(){
     /**
       * 需要做粒子的选中，选中时定位到这个粒子发射器的代理对象上
@@ -188,8 +194,8 @@ class ParticleEmitter extends THREE.Object3D {
   }
 
   /**
-   * 监听粒子创建
-   * @param particle 
+   * 将本发射器创建的粒子渲染对象关联到代理，忽略其他发射器和缺少渲染对象的粒子。
+   * @param particle - 粒子系统通过 PARTICLE_CREATED 回调提供的粒子。
    */
   handleParticleCreated(particle){
     if (!this.emitter?.particles) return;
@@ -202,8 +208,8 @@ class ParticleEmitter extends THREE.Object3D {
   }
 
   /**
-   * 添加到粒子系统时
-   * @param _emitter 
+   * 当代理的发射器加入粒子系统时，在所属系统上订阅粒子创建事件。
+   * @param _emitter - particleSystemAddEmitter 信号传入的发射器，按实例身份匹配。
    */
   handleAddToParticleSystem(_emitter: Particle.Emitter){
     if (_emitter === this.emitter) {
@@ -212,7 +218,7 @@ class ParticleEmitter extends THREE.Object3D {
   }
 
   /**
-   * 同步粒子发射器的属性到组中
+   * 将发射器的位置、旋转和统一缩放同步到代理的局部变换，再更新世界矩阵。
    */
   syncProperties() {
     this.position.set(this.emitter.position.x, this.emitter.position.y, this.emitter.position.z);
@@ -224,7 +230,8 @@ class ParticleEmitter extends THREE.Object3D {
   }
 
   /**
-   * 拦截重要属性的 setter 方法，同步到粒子发射器中
+   * 代理位置、旋转、缩放和可见性写入。发射器统一缩放取三轴最小值。
+   * 隐藏时将发射次数设为 0，重新显示时恢复安装代理时记录的次数。
    */
   proxyProperties() {
     // 重写 position 的 setter 方法
@@ -337,7 +344,8 @@ class ParticleEmitter extends THREE.Object3D {
   }
 
   /**
-   * 获取emitter的json配置
+   * 按当前速率、初始化器和行为参数整理发射器配置。
+   * @returns 包含 attr、init 和 behaviour 的配置快照，不含已生成的粒子实例。
    */
   getEmitterJSON() {
     const emitter: IParticle.Config = getDefaultParticleConfig();
@@ -552,7 +560,9 @@ class ParticleEmitter extends THREE.Object3D {
   }
 
   /**
-   * 从json配置解析
+   * 重建发射器及其初始化器、行为，派发 emitterAdd2ParticleSystem 信号并恢复代理标识。
+   * @param json - 包含代理 UUID、名称、发射器配置及系统名称的对象记录。
+   * @returns 绑定新发射器的代理，粒子外观资源可能仍在解析。
    */
   static fromJSON(json: IParticle.Object3DJSON) {
     const emitterConfig = json.emitter.config;
@@ -868,7 +878,9 @@ class ParticleEmitter extends THREE.Object3D {
   }
 
   /**
-   * 获取json配置
+   * 导出已加入粒子系统的发射器、粒子外观及子对象。变换由发射器配置保存，省略代理矩阵。
+   * @param meta - 父对象和子对象共用的 Three.js 序列化资源缓存。
+   * @returns 含 object.emitter 的记录，未登记粒子外观时 bodyObjectJSON 为 null。
    */
   toJSON(meta?: THREE.JSONMeta) {
     const superJSON = super.toJSON(meta).object;
@@ -911,7 +923,7 @@ class ParticleEmitter extends THREE.Object3D {
   }
 
   /**
-   * 销毁
+   * 从父级移除现存粒子的渲染对象，解绑粒子系统监听并销毁发射器与代理。
    */
   dispose(){
     // 手动销毁所有粒子模型对象，发射器的destroy方法不会进行销毁

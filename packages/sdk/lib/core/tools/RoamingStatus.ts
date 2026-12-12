@@ -6,6 +6,7 @@
  */
 import * as THREE from "three";
 
+/** 根据移动、冲刺和跳跃按键切换角色动画，并在动作循环时衔接待机或落地状态。 */
 export class RoamingStatus{
     // 键盘按下状态
     keyDownStatus = {
@@ -23,6 +24,11 @@ export class RoamingStatus{
     mixer: THREE.AnimationMixer; // 动画混合器
     private clipAction: { [s: string]: THREE.AnimationAction } = {}; // 动画 action
 
+    /**
+     * 为角色创建动画混合器并按片段名称建立动作索引。
+     * @param person - 动画轨道绑定的角色根组。
+     * @param clips - 角色动画片段。移动逻辑使用 Idle、Walking、WalkingBackward、Running 和 Jumping，入场衔接使用 Enter。
+     */
     constructor(person:THREE.Group,clips:THREE.AnimationClip[]) {
         this.person = person;
         this.mixer = new THREE.AnimationMixer(this.person);
@@ -45,15 +51,24 @@ export class RoamingStatus{
         });
     }
 
+    /** 启动角色的 Idle 待机动作。 */
     init(){
         this.clipAction.Idle.play();
     }
 
-    // 是否正在向前走
+    /**
+     * 检查是否按下了支持冲刺的方向键。
+     * @returns 按下 W、A、D 中任意一个时为 true，单独后退不算前进。
+     */
     get isWalkingForward(){
         return this.keyDownStatus.w || this.keyDownStatus.a || this.keyDownStatus.d;
     }
 
+    /**
+     * 更新按键标记并切换相应动作，所有标记释放后恢复待机。
+     * @param key - 按键标识，支持 w、a、s、d、shift 和 space。
+     * @param value - true 表示按下，false 表示释放。
+     */
     setStatus(key:string,value: boolean){
         this.keyDownStatus[key] = value;
 
@@ -135,6 +150,10 @@ export class RoamingStatus{
         }
     }
 
+    /**
+     * 直接播放指定动作，当前实现没有渐入过渡。
+     * @param name - 构造时登记的动画片段名称，区分大小写。
+     */
     fadeIn(name: string) {
         // if(!this.clipAction[name].isScheduled()){
         //     this.clipAction[name].reset();
@@ -146,6 +165,10 @@ export class RoamingStatus{
         this.clipAction[name].play();
     }
 
+    /**
+     * 立即停止并重置指定动作。
+     * @param name - 要停止的动画片段名称，必须已在混合器中登记。
+     */
     fadeOut(name:string){
         // this.clipAction[name].fadeOut(this.fadeTime)
         // setTimeout(() => {
@@ -155,12 +178,17 @@ export class RoamingStatus{
         this.clipAction[name].stop();
     }
 
+    /** 停止混合器中的全部动作，保留当前按键标记。 */
     stopAllAction(){
         // 停用混合器上所有预定的动作
         this.mixer.stopAllAction();
     }
 
 
+    /**
+     * 推进动画，在跳跃动作已停止但未收到循环事件时清除跳跃标记。
+     * @param delta - 自上次更新起经过的秒数。
+     */
     update(delta:number){
         this.mixer.update(delta);
 
@@ -171,6 +199,7 @@ export class RoamingStatus{
         }
     }
 
+    /** 停止角色的全部动作。角色模型及其几何、材质仍由外部管理。 */
     dispose(){
         this.stopAllAction();
     }

@@ -2,7 +2,7 @@
  * @author ErSan
  * @email  mlt131220@163.com
  * @date   2025/4/22 10:16
- * @description 静态类，全局场景管理
+ * @description 应用单例和全局场景管理
  */
 import * as THREE from 'three';
 // 原生three的扩展
@@ -21,6 +21,7 @@ _DEFAULT_CAMERA.name = "默认相机";
 _DEFAULT_CAMERA.position.set(0, 5, 10);
 _DEFAULT_CAMERA.lookAt(new THREE.Vector3());
 
+/** 管理主场景、视口状态、资源索引和编辑历史。SDK 入口以 App 名称导出共享实例。 */
 export class App {
     /**
      * 默认场景
@@ -103,7 +104,7 @@ export class App {
     public log: typeof Logger = Logger;
 
     /**
-     * 本地indexDB
+     * 使用 localForage 保存模型、通用数据和配置的本地存储。
      */
     public storage: Storage = new Storage();
 
@@ -143,15 +144,16 @@ export class App {
     public csm: CSM = new CSM(this.project.getKey("csm") as IAppProject.CSM);
 
     /**
-     * 间隔多长时间渲染渲染一次,用于固定fps上限（单位秒）
+     * 限制帧率时两帧之间的最短间隔，单位为秒，0 表示不限帧。
      */
     public singleFrameTime: number = 1 / this.FPS;
 
     /**
-     * 当前视口示例，实例化视口时赋值
+     * 当前视口实例，创建视口时赋值。
      */
     public viewer: Viewer | null = null;
 
+    /** 初始化默认场景和应用模块，登记默认相机并订阅按 UUID 聚焦对象的信号。 */
     constructor() {
         this.scene.name = "默认场景";
 
@@ -161,15 +163,16 @@ export class App {
     }
 
     /**
-     * 获取渲染帧率上限
+     * 读取项目设置的渲染帧率上限。
+     * @returns 每秒允许渲染的最大帧数，默认 60，0 表示不限帧。
      */
     get FPS(): number {
         return this.project.getKey("renderer.fps");
     }
 
     /**
-     * 设置渲染帧率上限
-     * @param fps
+     * 写入项目帧率配置并同步更新 singleFrameTime。
+     * @param fps - 每秒允许渲染的最大帧数，设为 0 取消限制。
      */
     set FPS(fps: number) {
         this.project.setKey("renderer.fps", fps, false);
@@ -178,15 +181,18 @@ export class App {
     }
 
     /**
-     * 设置初始配置
+     * 合并应用初始配置并启动异步同步，本地已保存的偏好优先。
+     * @param _config - 要合并到应用默认配置中的键值。
      */
     setConfig(_config: Record<string, any>) {
         this.config.setConfig(_config);
     }
 
     /**
-     * 生成场景
-     * @param scene
+     * 将来源场景的属性和 UUID 复制到当前场景，并把来源场景的子节点逐个移入。
+     * 保留当前场景已有的子节点，迁移结束后统一派发 sceneGraphChanged。
+     * @param scene - 与当前场景不同的来源场景，迁移后其子节点列表为空。
+     * @returns 原地更新的当前场景。
      */
     setScene(scene: THREE.Scene) {
         this.scene.copy(scene, false)
@@ -208,8 +214,8 @@ export class App {
     }
 
     /**
-     * 剪辑动画
-     * @param object
+     * 为对象创建或复用独立的动画混合器，按剪辑 UUID 登记动画动作。
+     * @param object - 包含动画的节点，其 animations 中的剪辑会被替换为对应动作。
      */
     clipAction(object: THREE.Object3D) {
         if (!object.animations || !object.animations.length) return;
@@ -239,10 +245,11 @@ export class App {
     }
 
     /**
-     * 添加模型
-     * @param object
-     * @param parent
-     * @param index
+     * 挂载对象并登记子树的动画、几何体、材质、相机和辅助对象，跳过标记为 ignore 的子树。
+     * 为参与登记的非灯光节点开启阴影投射与接收，随后派发 objectAdded 和 sceneGraphChanged。
+     * @param object - 待添加的对象，缺少 traverseByCondition 的节点会改用 SDK 的 Object3D 原型。
+     * @param parent - 目标父节点。省略时追加到主场景，显式指定时应先将对象从原父节点移除。
+     * @param index - 仅指定父节点时有效的子节点插入索引，默认为 0。
      */
     addObject(object: THREE.Object3D, parent?: THREE.Object3D, index?: number) {
         // 使用自己版本threejs(比如插件)创建的物体调用此方法时需要递归修复原型链
@@ -281,10 +288,10 @@ export class App {
     }
 
     /**
-     * 移动模型
-     * @param object
-     * @param parent
-     * @param before
+     * 更换对象的父节点并更新场景树。局部变换保持不变，世界变换可能改变。
+     * @param object - 要移动的对象。
+     * @param parent - 目标父节点，传入 undefined 时使用主场景。
+     * @param before - 插入位置之后的已有子节点，传入 undefined 时追加到末尾。
      */
     moveObject(object: THREE.Object3D, parent: THREE.Object3D, before: THREE.Object3D) {
         if (parent === undefined) {
@@ -304,9 +311,9 @@ export class App {
     }
 
     /**
-     * 重命名模型
-     * @param object
-     * @param name
+     * 直接重命名对象并通知场景树更新。
+     * @param object - 要重命名的节点。
+     * @param name - 写入对象 name 属性的新名称。
      */
     nameObject(object: THREE.Object3D, name: string) {
         object.name = name;
@@ -314,8 +321,8 @@ export class App {
     }
 
     /**
-     * 移除模型
-     * @param object
+     * 从父节点移除对象，注销子树中的相机和辅助对象，并减少材质引用计数。
+     * @param object - 要移除的对象。没有父节点或标记为 ignore 时跳过。
      */
     removeObject(object: THREE.Object3D) {
         // 由于含有ignore属性的对象与业务关联，不受scene管控
@@ -335,17 +342,17 @@ export class App {
     }
 
     /**
-     * 添加几何数据
-     * @param geometry
+     * 按 UUID 登记几何体，替换同 UUID 的旧记录。
+     * @param geometry - 要加入几何体索引的实例。
      */
     addGeometry(geometry: THREE.BufferGeometry) {
         this.geometries[geometry.uuid] = geometry;
     }
 
     /**
-     * 设置几何名称
-     * @param geometry
-     * @param name
+     * 重命名几何体并通知场景树更新。
+     * @param geometry - 要修改的几何体，共用该实例的网格均可见此变化。
+     * @param name - 几何体的新名称。
      */
     setGeometryName(geometry: THREE.BufferGeometry, name: string) {
         geometry.name = name;
@@ -353,8 +360,8 @@ export class App {
     }
 
     /**
-     * 场景中新增材质
-     * @param material
+     * 逐项增加材质引用计数，完成后派发一次 materialAdded 信号。
+     * @param material - 单个材质或材质数组，同一实例重复出现会分别计数。
      */
     addMaterial(material: THREE.Material | THREE.Material[]) {
         if (Array.isArray(material)) {
@@ -369,8 +376,8 @@ export class App {
     }
 
     /**
-     * 新增材质的使用计数
-     * @param material
+     * 规范化材质混合设置并增加一次引用。首次引用时按 UUID 登记材质，接入已启用的级联阴影。
+     * @param material - 按对象引用计数的材质实例。
      */
     addMaterialToRefCounter(material: THREE.Material) {
         normalizeMaterialBlending(material);
@@ -391,8 +398,8 @@ export class App {
     }
 
     /**
-     * 场景中移除材质
-     * @param material
+     * 逐项减少材质引用计数，完成后派发一次 materialRemoved 信号。
+     * @param material - 已登记的单个材质或材质数组，应与增加引用时的实例和次数匹配。
      */
     removeMaterial(material: THREE.Material | THREE.Material[]) {
         if (Array.isArray(material)) {
@@ -407,8 +414,8 @@ export class App {
     }
 
     /**
-     * 移除材质时减少对应材质使用计数
-     * @param material
+     * 减少一次引用。计数归零时移除材质索引，不调用材质的 dispose。
+     * @param material - 已通过 addMaterialToRefCounter 登记的材质实例。
      */
     removeMaterialFromRefCounter(material: THREE.Material) {
         let materialsRefCounter = this.materialsRefCounter;
@@ -424,17 +431,18 @@ export class App {
     }
 
     /**
-     * 通过材质uuid获取材质
-     * @param uuid
+     * 查询应用的材质索引。
+     * @param uuid - 材质的 UUID。
+     * @returns 已登记的材质实例，未找到时返回 undefined。
      */
     getMaterialByUuid(uuid: string) {
         return this.materials[uuid];
     }
 
     /**
-     * 设置材质名称
-     * @param material
-     * @param name
+     * 重命名材质并通知场景树更新。
+     * @param material - 要修改的材质，共用该实例的对象均可见此变化。
+     * @param name - 材质的新名称。
      */
     setMaterialName(material: THREE.Material, name: string) {
         material.name = name;
@@ -442,16 +450,16 @@ export class App {
     }
 
     /**
-     * 场景中新增贴图
-     * @param texture
+     * 按 UUID 登记贴图，覆盖同 UUID 的旧记录。
+     * @param texture - 已创建的纹理实例。
      */
     addTexture(texture: THREE.Texture) {
         this.textures[texture.uuid] = texture;
     }
 
     /**
-     * 场景中新增相机
-     * @param camera
+     * 按 UUID 登记相机并派发 cameraAdded 信号，不改变场景层级。
+     * @param camera - 带有 isCamera 标记的相机。
      */
     addCamera(camera: THREE.Camera) {
         if (camera.isCamera) {
@@ -461,8 +469,8 @@ export class App {
     }
 
     /**
-     * 场景中移除相机
-     * @param camera
+     * 从索引中注销已登记的相机并派发 cameraRemoved 信号，不改变场景层级。
+     * @param camera - 提供待查 UUID 的场景节点。
      */
     removeCamera(camera: THREE.Camera | THREE.Object3D) {
         if (this.cameras[camera.uuid] !== undefined) {
@@ -472,9 +480,9 @@ export class App {
     }
 
     /**
-     * 场景中新增三维辅助工具
-     * @param object
-     * @param helper
+     * 将辅助对象挂到辅助场景，并按目标对象的数字 ID 建立索引。
+     * @param object - 需要辅助显示的节点。
+     * @param helper - 自定义辅助对象。省略时为相机、支持的灯光、蒙皮网格或根骨骼创建辅助对象和拾取代理。
      */
     addHelper(object: any, helper?: THREE.Object3D) {
         if (helper === undefined) {
@@ -510,8 +518,8 @@ export class App {
     }
 
     /**
-     * 移除某个模型上的三维辅助工具
-     * @param object
+     * 将关联的辅助对象从父节点移除，同时删除其索引。
+     * @param object - 辅助对象对应的目标节点。
      */
     removeHelper(object: THREE.Object3D) {
         if (this.helpers[object.id] !== undefined) {
@@ -522,27 +530,29 @@ export class App {
     }
 
     /**
-     * 新增脚本
-     * @param object
-     * @param script
+     * 通过可撤销命令将脚本追加到对象的脚本列表。
+     * @param object - 挂载脚本的场景节点。
+     * @param script - 要追加的脚本实例，允许同名脚本。
      */
     addScript(object: THREE.Object3D, script: ISceneScript) {
         this.execute(new AddScriptCommand(object, script));
     }
 
     /**
-     * 移除脚本
-     * @param object
-     * @param script
+     * 通过可撤销命令移除首个同名脚本。
+     * @param object - 已在 scripts 中登记脚本列表的场景节点。
+     * @param script - 要移除的脚本，请传入首个同名实例以便撤销时还原。
+     * @throws 对象尚无脚本列表时抛出 TypeError。
      */
     removeScript(object: THREE.Object3D, script: ISceneScript) {
         this.execute(new RemoveScriptCommand(object, script));
     }
 
     /**
-     * 获取模型材质
-     * @param object
-     * @param slot
+     * 读取对象材质或指定槽位。
+     * @param object - 要查询的场景对象。
+     * @param slot - 从 0 开始的材质数组索引，单材质对象忽略此参数。
+     * @returns 对应材质，缺失时为 undefined。多材质对象传入 undefined 时返回整个数组。
      */
     getObjectMaterial(object: THREE.Object3D, slot: number) {
         let material = object.material;
@@ -554,10 +564,10 @@ export class App {
     }
 
     /**
-     * 设置模型材质
-     * @param object
-     * @param slot
-     * @param newMaterial
+     * 规范化新材质的混合设置并直接赋值，不调整材质引用计数。
+     * @param object - 要修改的场景对象。
+     * @param slot - 多材质对象要替换的数组索引，传入 undefined 时替换整个 material 属性。
+     * @param newMaterial - 要使用的材质实例。
      */
     setObjectMaterial(object: THREE.Object3D, slot: number | undefined, newMaterial: THREE.Material) {
         normalizeMaterialBlending(newMaterial);
@@ -569,8 +579,8 @@ export class App {
     }
 
     /**
-     * 设置当前视图相机
-     * @param uuid
+     * 切换当前视口相机并派发 viewportCameraChanged 信号。
+     * @param uuid - 已在 cameras 中登记的相机 UUID。无效值会使 viewportCamera 变为 undefined。
      */
     setViewportCamera(uuid: string) {
         this.viewportCamera = this.cameras[uuid];
@@ -578,8 +588,8 @@ export class App {
     }
 
     /**
-     * 设置当前视图渲染方式
-     * @param value
+     * 切换视口着色模式并通知视图更新。
+     * @param value - Viewer 处理的模式名，例如 solid、normals、wireframe 或 realistic。
      */
     setViewportShading(value: string) {
         this.viewportShading = value;
@@ -587,16 +597,16 @@ export class App {
     }
 
     /**
-     * 选中模型
-     * @param object
+     * 清除 IFC 构件高亮，并通过选择器更新当前选中对象。
+     * @param object - 要选中的场景对象。
      */
     select(object: THREE.Object3D) {
         this.selector.select(object);
     }
 
     /**
-     * 通过模型id选中模型
-     * @param id
+     * 按数字 ID 选择默认相机或场景节点。没有匹配项时保留当前选择。
+     * @param id - 对象在当前运行时的数字 ID。
      */
     selectById(id: number) {
         if (id === this.camera.id) {
@@ -610,8 +620,8 @@ export class App {
     }
 
     /**
-     * 通过模型uuid选中模型
-     * @param uuid
+     * 遍历主场景并选中 UUID 匹配的节点，未找到时保留当前选择。
+     * @param uuid - 目标节点的 UUID。
      */
     selectByUuid(uuid: string) {
         const scope = this;
@@ -623,15 +633,15 @@ export class App {
     }
 
     /**
-     * 取消模型选中状态
+     * 取消对象选择并清除 IFC 构件高亮和属性展示。
      */
     deselect() {
         this.selector.deselect();
     }
 
     /**
-     * 锁定模型
-     * @param object
+     * 记录锁定对象并派发 objectLocked 信号。
+     * @param object - 需要锁定的对象，省略或传入 null 时使用当前选中对象。没有目标时跳过。
      */
     lock(object?: THREE.Object3D | null) {
         if (!object) {
@@ -645,7 +655,7 @@ export class App {
     }
 
     /**
-     * 取消模型锁定状态
+     * 清空锁定对象并派发 objectUnlocked 信号。
      */
     unlock() {
         this.locked = null;
@@ -653,8 +663,8 @@ export class App {
     }
 
     /**
-     * 相机聚焦模型
-     * @param object
+     * 通过 objectFocused 信号请求视图聚焦指定对象。
+     * @param object - 作为取景目标的场景对象。
      */
     focus(object: THREE.Object3D) {
         if (object !== undefined) {
@@ -663,8 +673,8 @@ export class App {
     }
 
     /**
-     * 通过id聚焦模型
-     * @param id
+     * 在主场景中查找对象，找到后请求视图聚焦。
+     * @param id - 目标对象在当前运行时的数字 ID。
      */
     focusById(id: number) {
         const obj = this.scene.getObjectById(id);
@@ -673,8 +683,8 @@ export class App {
     }
 
     /**
-     * 通过uuid聚焦模型
-     * @param uuid
+     * 按 UUID 查找场景对象，找到后请求视图聚焦。
+     * @param uuid - 目标对象的 UUID。收到 undefined 时取消选择。
      */
     focusByUuid(uuid: string) {
         if (uuid === undefined) {
@@ -687,16 +697,18 @@ export class App {
     }
 
     /**
-     * 通过uuid获取模型
-     * @param uuid
+     * 在主场景及其后代中递归查找节点。
+     * @param uuid - 要匹配的对象 UUID。
+     * @returns 首个匹配节点，未找到时返回 undefined。
      */
     getObjectByUuid(uuid: string) {
         return this.scene.getObjectByProperty('uuid', uuid);
     }
 
     /**
-     * 遍历平铺所有子级mesh
-     * @param object
+     * 将对象包含的网格收集为一维数组。
+     * @param object - 遍历起点。
+     * @returns 网格数组。起点是网格时数组中只有该节点，否则按遍历顺序收集所有后代网格。
      */
     traverseMeshToArr(object: THREE.Object3D) {
         if (object.isMesh) return [object];
@@ -727,10 +739,10 @@ export class App {
     }
 
     /**
-     * 克隆对象，并为复制体创建独立动画剪辑
-     * 仅重映射以源对象 UUID 开头的编辑器轨道，名称轨道与骨骼轨道保持不变
-     * @param object 待克隆对象
-     * @returns 可安全加入场景的对象副本
+     * 递归克隆对象并为每个节点复制动画剪辑。轨道名首段匹配源子树节点 UUID 时，
+     * 将该段替换为对应副本的 UUID，其余轨道名不变。
+     * @param object - 需要连同后代一起复制的根节点。
+     * @returns 尚未加入场景的副本，动画动作已转换为独立剪辑。
      */
     cloneObject(object: THREE.Object3D): THREE.Object3D {
         const clonedObject = object.clone();
@@ -765,7 +777,8 @@ export class App {
     }
 
     /**
-     * 获取不包含ignore属性模型的scene
+     * 复制场景并跳过标记为 ignore 的直属子节点。保留下来的子树不再逐层过滤。
+     * @returns 场景和各节点均沿用原 UUID 的场景副本。
      */
     getSceneWithoutIgnore() {
         const newScene = this.scene.clone(false);
@@ -784,9 +797,12 @@ export class App {
     }
 
     /**
-     * 创建PBR材质
-     * @param textures
-     * @param properties
+     * 创建标准 PBR 材质，先应用属性再加载贴图。normal 与 bump 同时存在时仅加载 normal。
+     * @param textures - 槽位到 URL 或纹理的映射，默认为空。支持 baseColor、normal、bump、
+     * displacement、roughness、metalness、ao、emissive、alpha、env 和 light。
+     * @param properties - 直接赋给材质的属性，默认为空。未指定 displacementScale 时取 0。
+     * @returns 所选贴图全部就绪后以新材质兑现的 Promise。
+     * @throws 任一所选贴图加载失败时，Promise 被拒绝，原因为对应的加载错误。
      */
     createPBRMaterial(textures: { [type: string]: string | THREE.Texture } = {}, properties: any = {}): Promise<THREE.MeshStandardMaterial> {
         return new Promise((resolve, reject) => {
@@ -953,7 +969,8 @@ export class App {
     }
 
     /**
-     * 清空场景
+     * 清空编辑历史，重置默认相机、场景位置、旋转和环境，移除未标记 ignore 的直属子节点。
+     * 清空几何体、材质、纹理和脚本索引，停止动画并取消选择，最后派发 sceneCleared。
      */
     clear() {
         this.history.clear();
@@ -985,8 +1002,10 @@ export class App {
     }
 
     /**
-     * 从json数据生成场景
-     * @param sceneJson
+     * 先清空当前场景并重置图纸，再异步恢复相机、脚本和场景对象。
+     * @param sceneJson - 已解析的场景数据。应用接管其 metadata 并将输入的该字段置为空对象，脚本表按引用复用。
+     * @returns 恢复后的主场景。
+     * @throws 相机或场景解析失败时，Promise 被拒绝，原场景已清空。
      */
     async fromJSON(sceneJson: ISceneJson) {
         //先清空场景
@@ -1022,7 +1041,8 @@ export class App {
     }
 
     /**
-     * 场景信息转JSON
+     * 序列化场景和相机，并从当前脚本表删除空列表和所属对象已不存在的条目。
+     * @returns 含空 metadata、部分项目设置、相机、场景和原脚本表引用的对象，不含编辑历史。
      */
     toJSON() {
         // 脚本清理
@@ -1055,28 +1075,29 @@ export class App {
     }
 
     /**
-     * 执行历史记录中的命令
-     * @param cmd
-     * @param optionalName
+     * 执行编辑命令并交给历史管理器记录或合并，同时清空重做栈。
+     * @param cmd - 支持执行和撤销的命令实例。
+     * @param optionalName - 覆盖历史记录中的命令名称，省略时沿用原名。
      */
     execute(cmd, optionalName?: string) {
         this.history.execute(cmd, optionalName);
     }
 
     /**
-     * 撤销
+     * 撤销最近一条可撤销命令，历史为空时不执行操作。
      */
     undo() {
         this.history.undo();
     }
 
     /**
-     * 重做
+     * 重新执行最近撤销的命令，重做栈为空时不执行操作。
      */
     redo() {
         this.history.redo();
     }
 }
 
+/** SDK 入口导出的共享应用实例，保存当前场景与编辑状态。 */
 const app = new App();
 export default app;

@@ -14,11 +14,17 @@ interface ISnowOption {
     alpha: number;
 }
 
+/** 通过透明平面绘制随时间飘落的雪花，物体表面积雪由 Weather 另行控制。 */
 export default class Snow {
     options: ISnowOption;
     mesh: THREE.Mesh;
     controls: CameraControls;
 
+    /**
+     * 创建降雪平面，将渲染顺序设为 100 并计算初始位置。
+     * @param option - 雪花大小、密度、速度和透明度。
+     * @param controls - 提供相机位置和观察目标的视口控制器。
+     */
     constructor(option: ISnowOption, controls: CameraControls) {
         const defaultOption: ISnowOption = {
             size: 0.05,
@@ -37,6 +43,10 @@ export default class Snow {
         this.updatePosition();
     }
 
+    /**
+     * 按当前配置创建使用加法混合且关闭深度测试和深度写入的降雪平面。
+     * @returns 宽高各为 200 个场景单位的新网格，尚未加入场景。
+     */
     createMesh() {
         const geometry = new THREE.PlaneGeometry(200, 200);
 
@@ -143,6 +153,7 @@ export default class Snow {
         return new THREE.Mesh(geometry, material);
     }
 
+    /** 观察目标的 X 或 Z 坐标变化时移动平面，并依据相机高度重算平面高度。 */
     updatePosition() {
         if (this.controls && this.mesh) {
             const position = this.controls.getPosition(new THREE.Vector3());
@@ -159,6 +170,10 @@ export default class Snow {
         }
     }
 
+    /**
+     * 将配置写入当前雪效和材质中同名的着色器参数。
+     * @param option - 要更新的字段，例如 density 或 speed，其他字段保持不变。
+     */
     updateOptions(option) {
         const material = <THREE.ShaderMaterial>this.mesh.material;
         for (const key in option) {
@@ -170,6 +185,10 @@ export default class Snow {
         }
     }
 
+    /**
+     * 更新降雪平面的位置并累加着色器时间 iTime。
+     * @param deltaTime - 自上次更新经过的秒数。
+     */
     update(deltaTime) {
         this.updatePosition();
 
@@ -178,6 +197,7 @@ export default class Snow {
         }
     }
 
+    /** 释放降雪平面的几何体和材质，并将网格从父节点移除。 */
     dispose() {
         this.mesh.geometry.dispose();
         (<THREE.Material>this.mesh.material).dispose();

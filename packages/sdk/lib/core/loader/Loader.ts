@@ -96,6 +96,7 @@ const LoaderUtils = {
 
 };
 
+/** 负责模型、场景和纹理导入，按需创建并缓存各格式的加载器。同一实例的 IFC 解析请求依次执行。 */
 class Loader {
 	protected texturePath:string = '';
 	protected _objectLoader:ObjectLoader | null = null;
@@ -108,8 +109,13 @@ class Loader {
     protected _exrLoader:EXRLoader | null = null;
     protected textureLoader:THREE.TextureLoader | null = null;
 
+	/** 创建资源加载器，首次访问各格式的加载器时再初始化对应实例。 */
 	constructor(){}
 
+    /**
+     * 获取用于反序列化场景和对象的 SDK 加载器。
+     * @returns 已设置或首次读取时创建的对象加载器。
+     */
     get objectLoader():ObjectLoader{
         if(!this._objectLoader){
             this._objectLoader = new ObjectLoader();
@@ -118,10 +124,18 @@ class Loader {
         return this._objectLoader;
     }
 
+    /**
+     * 替换后续对象反序列化使用的加载器。
+     * @param value - 要复用的对象加载器，传 `null` 后下次读取时重新创建。
+     */
     set objectLoader(value:ObjectLoader | null){
         this._objectLoader = value;
     }
 
+    /**
+     * 获取 Draco 几何解码器。首次创建时将解码资源目录设为应用基础路径下的 `libs/draco/gltf/`。
+     * @returns 缓存的 Draco 加载器，供 glTF 等格式复用。
+     */
     get dracoLoader():DRACOLoader{
         if(!this._dracoLoader){
             this._dracoLoader = new DRACOLoader();
@@ -131,10 +145,18 @@ class Loader {
         return this._dracoLoader;
     }
 
+    /**
+     * 替换 Draco 加载器引用，不释放旧实例。
+     * @param value - 已配置的加载器，传 `null` 清空缓存。
+     */
     set dracoLoader(value:DRACOLoader | null) {
         this._dracoLoader = value;
     }
 
+    /**
+     * 获取 KTX2 纹理加载器。首次创建时设置 `libs/basis/` 转码目录并派发 `rendererDetectKTX2Support` 信号。
+     * @returns 供 glTF 压缩纹理转码复用的加载器。
+     */
     get ktx2Loader():KTX2Loader{
         if(!this._ktx2Loader){
             this._ktx2Loader = new KTX2Loader();
@@ -145,10 +167,18 @@ class Loader {
         return this._ktx2Loader;
     }
 
+    /**
+     * 替换 KTX2 加载器引用，不释放旧实例，也不为传入实例执行格式检测。
+     * @param value - 已配置的加载器，传 `null` 后下次读取时重新创建并请求检测。
+     */
     set ktx2Loader(value:KTX2Loader | null) {
         this._ktx2Loader = value;
     }
 
+    /**
+     * 获取加载 OpenEXR 纹理所用的实例。
+     * @returns 已设置或首次读取时创建的 EXR 加载器。
+     */
     get exrLoader():EXRLoader{
         if(!this._exrLoader){
             this._exrLoader = new EXRLoader();
@@ -157,6 +187,10 @@ class Loader {
         return this._exrLoader;
     }
 
+    /**
+     * 指定后续 EXR 纹理请求使用的加载器。
+     * @param value - 要复用的 EXR 加载器，传 `null` 清空缓存。
+     */
     set exrLoader(value:EXRLoader | null) {
         this._exrLoader = value;
     }
@@ -183,12 +217,23 @@ class Loader {
         return result;
     }
 
+	/**
+	 * 递归收集拖入的文件和目录，按相对路径建立资源映射后异步导入。批量加载拒绝时写入应用日志。
+	 * @param items - 拖放事件中的数据项列表，仅处理支持 `webkitGetAsEntry` 的文件项。
+	 */
 	loadItemList(items) {
 		LoaderUtils.getFilesFromItemList( items, ( files, filesMap )=>{
 			this.loadFiles(files, filesMap).catch(error => App.log.error("模型导入失败：" + String(error)));
 		} );
 	}
 
+	/**
+	 * 使用同一资源管理器并行导入文件，各模型完成时分别加入场景。存在 MTL 时先预加载首份材质库。
+	 * 当前 MTL 分支不会结束单文件加载，包含 MTL 的批次可能一直等待。
+	 * @param files - 逐项传给 `loadFile` 的文件列表。
+	 * @param filesMap - 将资源相对路径映射到本地文件的对象，传空值时按文件名构建。
+	 * @returns 全部完成时按输入顺序给出对象数组的 Promise。列表为空或任一加载被拒绝时拒绝，不回滚已导入对象。
+	 */
 	loadFiles(files, filesMap): Promise<THREE.Object3D[]> {
         return new Promise((resolve, reject) => {
             const promises: Promise<THREE.Object3D>[] = [];
@@ -245,6 +290,15 @@ class Loader {
         })
 	}
 
+	/**
+	 * 根据文件名扩展名异步读取并解析单个资源。IFC 按请求顺序解析，glTF 的动画附加到返回的场景上。
+	 * 旧版 JS 或 JSON 文件包含 `postMessage` 时会作为 Worker 脚本运行，仅应加载可信文件。
+	 * @param file - 具有文件名和扩展名的本地文件。
+	 * @param manager - 用于解析关联资源的加载管理器，默认新建。
+	 * @param mtlMaterials - 供 OBJ 解析使用的预加载材质库，默认为 `null`。
+	 * @param addToScene - 默认通过命令添加对象或设置场景。传 `false` 跳过命令，应用级 JSON 仍会恢复主场景。
+	 * @returns 成功时解析为模型或场景的 Promise。读取失败或格式不支持时拒绝，单独传入 MTL 或 JSON 语法错误时保持等待。
+	 */
 	loadFile(file, manager:THREE.LoadingManager = new THREE.LoadingManager(),mtlMaterials:MaterialCreator | null = null,addToScene = true):Promise<THREE.Object3D> {
         return new Promise((resolve, reject) => {
             const filename = file.name;
@@ -773,6 +827,12 @@ class Loader {
         })
 	}
 
+	/**
+	 * 按元数据类型解析缓冲几何体、对象或应用场景。应用类型会调用 `App.fromJSON` 清空并恢复主场景。
+	 * @param data - 已解析的 JSON 对象，会就地补充或修正 `metadata` 中的类型和版本。
+	 * @param addToScene - 默认通过命令加入网格、对象或设置场景，传 `false` 跳过命令，对应用类型无效。
+	 * @returns 解析为网格、对象或场景的 Promise。旧版 `Geometry` 会被拒绝，未知类型没有完成回调。
+	 */
 	handleJSON(data,addToScene = true) {
         return new Promise((resolve, reject) => {
             if (data.metadata === undefined) { // 2.0
@@ -829,6 +889,12 @@ class Loader {
         })
 	}
 
+	/**
+	 * 同步解压 ZIP，解析根目录的 `model.obj` 与 `materials.mtl` 组合，并继续处理包内的 FBX、GLB 和 glTF。
+	 * @param contents - ZIP 文件的二进制内容。
+	 * @param addToScene - 默认将每个解析成功的模型加入场景，传 `false` 跳过添加命令。
+	 * @returns 解析为最先完成的模型的 Promise，不等待其余模型。解压失败时拒绝，缺少支持的模型时保持等待。
+	 */
 	async handleZIP(contents,addToScene = true) {
         return new Promise(async (resolve, reject) => {
             try {
@@ -914,6 +980,11 @@ class Loader {
         })
 	}
 
+	/**
+	 * 创建支持 Draco、KTX2 和 Meshopt 的 glTF 加载器。解析 KTX2 时在纹理源上保留原始二进制副本供打包使用。
+	 * @param manager - 解析外部缓冲和纹理引用的加载管理器，省略时使用 glTF 加载器的默认管理器。
+	 * @returns Meshopt 模块导入并完成配置后解析为新 glTF 加载器的 Promise，共享当前实例的 Draco 和 KTX2 加载器。
+	 */
 	async createGLTFLoader(manager?:THREE.LoadingManager) {
 		const { MeshoptDecoder } = await import( 'three/examples/jsm/libs/meshopt_decoder.module.js' );
 
@@ -978,6 +1049,12 @@ class Loader {
 		return loader;
 	}
 
+    /**
+     * 释放 glTF 使用的 Draco 和 KTX2 加载器，清除匹配的共享缓存并断开 Meshopt 引用。
+     * 其他加载任务可能共用这些解码资源，应在任务结束后调用。
+     * @param loader - 已完成解析且仍持有 KTX2 加载器的 glTF 加载器。
+     * @throws 缺少 KTX2 加载器或对同一实例重复释放时，调用空引用的 `dispose` 会抛出异常。
+     */
     disposeGLTFLoaderEffects(loader:any){
         if(this._dracoLoader && loader.dracoLoader === this._dracoLoader){
             this._dracoLoader.dispose();
@@ -1002,6 +1079,14 @@ class Loader {
         loader.meshoptDecoder = null;
     }
 
+	/**
+	 * 按扩展名异步加载纹理，成功后将两个方向均设为重复平铺并标记纹理需要更新。
+	 * @param extension - 不带点的小写扩展名。`hdr`、`tga`、`exr` 使用专用加载器，其他值使用普通纹理加载器。
+	 * @param url - 纹理的资源地址或对象 URL。
+	 * @param onload - 纹理加载并完成平铺设置后接收纹理的回调。
+	 * @param onerror - 加载失败时接收错误的回调。
+	 * @returns 立即返回的纹理对象，图像数据在异步加载成功后可用。
+	 */
 	loadUrlTexture(extension: string, url: string, onload?: (tex: THREE.Texture) => void,onerror?: (err: any) => void) {
 		switch (extension) {
 			case 'hdr': {
@@ -1059,5 +1144,6 @@ class Loader {
 	}
 }
 
+/** SDK 共享的资源加载单例，供场景导入、模型预览和纹理加载复用。 */
 const loader = new Loader();
 export default loader;

@@ -7,6 +7,13 @@
 import * as THREE from 'three';
 import {ConvexGeometry} from "three/addons/geometries/ConvexGeometry.js";
 
+/**
+ * 对带颜色的点云按颜色分组、体素抽稀和空间聚类，最后为每个有效点簇构造凸包网格。
+ * @example
+ * const builder = new PointCloudReconstructor();
+ * builder.processGeometry(points.geometry);
+ * builder.reconstruct((percent, stage) => console.log(percent, stage), group => scene.add(group));
+ */
 class PointCloudReconstructor {
     // 点云数据存储
     points: THREE.Vector3[] = [];
@@ -21,6 +28,7 @@ class PointCloudReconstructor {
 
     progressCallback: Function | null;
 
+    /** 初始化重建参数。默认颜色量化步长为 5，聚类距离为 0.3，最少每簇 10 点，抽稀网格边长为 0.05。 */
     constructor() {
         // RGB颜色容差
         this.colorTolerance = 5;
@@ -36,8 +44,8 @@ class PointCloudReconstructor {
     }
 
     /**
-     * 处理几何数据，提取点和颜色
-     * @param {THREE.BufferGeometry} geometry - 点云几何数据
+     * 用几何的原始顶点坐标和颜色替换实例中的点集。没有颜色属性时以白色填充。
+     * @param geometry - 提供连续 XYZ 三元组的 position 属性及可选 RGB 三元组的 color 属性的几何。
      */
     processGeometry(geometry) {
         this.points = [];
@@ -66,7 +74,12 @@ class PointCloudReconstructor {
         }
     }
 
-    // 点云抽稀算法
+    /**
+     * 将点划入立方网格，每个非空单元只保留输入顺序中的第一个点。
+     * @param points - 待抽稀的三维点数组。
+     * @param resolution - 网格边长，使用点坐标的长度单位，应大于 0。
+     * @returns 保留点的副本数组，不修改输入。
+     */
     downsamplePoints(points, resolution) {
         const grid = new Map();
         const downsampled:THREE.Vector3[] = [];
@@ -87,7 +100,8 @@ class PointCloudReconstructor {
     }
 
     /**
-     * 按语义颜色分组点云
+     * 清空 colorGroups，按颜色量化键重新归组当前点集。组内保存点的副本。
+     * 设置了 progressCallback 时，每处理 100 个索引报告一次分组进度。
      */
     groupBySemanticColor() {
         this.colorGroups.clear();
@@ -110,9 +124,9 @@ class PointCloudReconstructor {
     }
 
     /**
-     * 生成颜色分类键值（考虑容差）
-     * @param {THREE.Color} color - 输入颜色
-     * @returns {string} 颜色分类键
+     * 将颜色各分量乘以 255，再按 colorTolerance 的倍数四舍五入。
+     * @param color - 使用归一化 RGB 分量表示的颜色。
+     * @returns 用逗号分隔的量化分量，例如红色在默认步长下为 255,0,0。
      */
     getColorKey(color) {
         const r = Math.round(color.r * 255 / this.colorTolerance) * this.colorTolerance;
@@ -122,9 +136,9 @@ class PointCloudReconstructor {
     }
 
     /**
-     * 空间聚类算法（使用网格加速）
-     * @param {THREE.Vector3[]} points - 输入点集
-     * @returns {THREE.Vector3[][]} 聚类结果
+     * 通过网格邻域查找将间距小于 distanceThreshold 的点连接成簇，允许通过中间点间接连通。
+     * @param points - 一组待聚类的三维点，通常已经过颜色分组和抽稀。
+     * @returns 点数达到 minClusterSize 的各簇，成员保留原始向量引用。
      */
     spatialClustering(points:THREE.Vector3[]) {
         const clusters:THREE.Vector3[][] = [];
@@ -193,7 +207,12 @@ class PointCloudReconstructor {
         return clusters;
     }
 
-    // 获取网格键值
+    /**
+     * 计算三维点所在的网格单元编号，各轴均向下取整。
+     * @param point - 要定位的点。
+     * @param gridSize - 网格单元的正边长。
+     * @returns 以逗号分隔的三个整数索引。
+     */
     getGridKey(point, gridSize) {
         const x = Math.floor(point.x / gridSize);
         const y = Math.floor(point.y / gridSize);
@@ -201,7 +220,12 @@ class PointCloudReconstructor {
         return `${x},${y},${z}`;
     }
 
-    // 获取相邻网格
+    /**
+     * 枚举给定点周围各轴偏移为 -1、0 和 1 的单元。
+     * @param point - 决定中心单元的点。
+     * @param gridSize - 与建网时相同的单元边长。
+     * @returns 中心单元及其 26 个邻居的键，包括没有点的单元。
+     */
     getNeighborCells(point, gridSize) {
         const cells:string[] = [];
         const x = Math.floor(point.x / gridSize);
@@ -220,8 +244,9 @@ class PointCloudReconstructor {
     }
 
     /**
-     * 重建三角面模型（分帧处理）
-     * @returns {THREE.Group} 包含所有重建物体的场景组
+     * 同步完成分组、抽稀和聚类，立即处理首批凸包，剩余任务分帧执行。生成失败的凸包会被跳过。
+     * @param onProgress - 接收百分比和当前处理阶段的回调。
+     * @param onComplete - 接收结果组与成功生成的网格数。没有有效点簇时同步收到空组和 0。
      */
     reconstruct(onProgress, onComplete) {
         // 更新进度
@@ -325,6 +350,7 @@ class PointCloudReconstructor {
         processNextTask();
     }
 
+    /** 清空点、颜色、分组和进度回调。已排队的重建任务和已交付的网格不受影响。 */
     dispose(){
         this.points = [];
         this.colors = [];

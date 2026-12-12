@@ -22,9 +22,8 @@ import App from "@/core/app/App";
 let objectSelectedFn;
 
 /**
- * 盒剖切
- * @param viewer
- * @param controls
+ * 通过可拖动的六个平面剖切选中对象。没有选区时使用整个场景的包围盒。
+ * 剖切参数直接写入材质，其他使用同一材质的网格也会受影响。
  */
 class ClippedEdgesBox {
     // 最小剖切盒宽度
@@ -37,6 +36,10 @@ class ClippedEdgesBox {
     protected sectionBox?: Box3;
     protected lastSelected:Object3D | undefined = undefined;
 
+    /**
+     * 启用渲染器的局部裁剪支持，并准备选区监听回调。调用 open 后才创建剖切盒。
+     * @param viewer - 提供渲染器、场景和相机控制器的视口。
+     */
     constructor(viewer:Viewer) {
         this.viewer = viewer;
         this.controls = viewer.modules.controls;
@@ -47,6 +50,10 @@ class ClippedEdgesBox {
         objectSelectedFn = this.objectSelected.bind(this);
     }
 
+    /**
+     * 获取剖切交互的事件目标。
+     * @returns 当前渲染器使用的画布。
+     */
     get domElement(){
         return this.viewer.renderer.domElement;
     }
@@ -67,7 +74,7 @@ class ClippedEdgesBox {
     }
 
     /**
-     * 切换选中模型
+     * 响应选区变化。仅在剖切开启时按最新选区重建剖切盒。
      */
     objectSelected(){
         if(!this.isOpen) return;
@@ -76,7 +83,8 @@ class ClippedEdgesBox {
     }
 
     /**
-     * 开始剖切
+     * 在目标包围盒外各留 0.05 个场景单位，设置材质裁剪平面并注册指针和选区监听。
+     * 已开启时要重建剖切盒，请调用 reset。
      */
     open() {
         this.initSectionBox();
@@ -88,7 +96,7 @@ class ClippedEdgesBox {
     }
 
     /**
-     * 关闭剖切
+     * 移除剖切盒和监听，清空目标材质的裁剪平面。渲染器仍允许局部裁剪。
      */
     close() {
         this.isOpen = false;
@@ -100,7 +108,7 @@ class ClippedEdgesBox {
     }
 
     /**
-     * 重置剖切
+     * 关闭后重新开启剖切，丢弃手动调整过的边界。即使原先关闭，重置后也会开启。
      */
     reset() {
         this.close();
@@ -109,6 +117,7 @@ class ClippedEdgesBox {
         useDispatchSignal("sceneGraphChanged")
     }
 
+    /** 关闭当前剖切并释放选区回调。之后如需再使用，创建新的剖切工具。 */
     dispose() {
         if(this.isOpen){
             this.close();

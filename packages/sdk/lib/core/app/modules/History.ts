@@ -5,6 +5,7 @@ import App from "@/core/app/App";
 
 const {dispatch:useDispathSignal,setActive} = useSignal();
 
+/** 历史栈中的命令记录，既保存撤销和重做操作，也记录反序列化时重新绑定对象所需的数据。 */
 interface Undos{
 	id:number,
 	name?:string,
@@ -15,19 +16,35 @@ interface Undos{
 	attributeName:string,
 	inMemory:boolean,
 	json:string,
+	/**
+	 * 合并同一目标的后续改动，保留首次执行前的状态。
+	 * @param T - 满足历史合并条件的新命令。
+	 */
 	update:(T)=>void,
+	/**
+	 * 保存命令自身的恢复数据。
+	 * @returns 供历史记录持有的命令快照，具体结构由命令实现决定。
+	 */
 	toJSON:()=>string,
+	/**
+	 * 从快照重新绑定命令所需的数据和对象引用。
+	 * @param string - 该命令先前保存的快照。
+	 */
 	fromJSON:(string)=>void,
+	/** 将命令涉及的对象恢复到此次编辑之前的状态。 */
 	undo:()=>void,
+	/** 应用命令保存的改动，首次执行和重做均调用此方法。 */
 	execute:()=>void,
 }
 
+/** 用撤销栈和重做栈管理编辑命令，通过 historyChanged 通知历史位置变化。 */
 class History {
 	public undos:Array<Undos>;
 	public redos:Array<Undos>;
 	protected lastCmdTime:number;
 	protected idCounter:number;
 
+	/** 创建空的撤销栈和重做栈，首条新命令的 ID 为 1。 */
 	constructor() {
 		this.undos = [];
 		this.redos = [];
@@ -35,6 +52,12 @@ class History {
 		this.idCounter = 0;
 	}
 
+	/**
+	 * 执行命令并清空重做栈。相邻可更新命令的对象、类型、脚本和属性名均相同时，
+	 * 间隔小于 500 毫秒会合并到上一条记录，SetScriptValueCommand 不受此时间限制。
+	 * @param cmd - 要执行并记入历史的命令，启用历史序列化时会保存其 JSON 数据。
+	 * @param optionalName - 历史记录中显示的名称，传入 undefined 时沿用命令名称。
+	 */
 	execute( cmd, optionalName ) {
 		const lastCmd = this.undos[this.undos.length - 1];
 		const timeDifference = Date.now() - this.lastCmdTime;
@@ -76,6 +99,10 @@ class History {
 		useDispathSignal("historyChanged",cmd);
 	}
 
+	/**
+	 * 撤销最近执行的命令，并将其压入重做栈。
+	 * @returns 本次撤销的命令，没有可撤销的命令时返回 undefined。
+	 */
 	undo() {
 		let cmd:Undos | undefined = undefined;
 		if (this.undos.length > 0) {
@@ -93,6 +120,10 @@ class History {
 		return cmd;
 	}
 
+	/**
+	 * 重新执行最近撤销的命令，并将其压入撤销栈。
+	 * @returns 本次重做的命令，没有可重做的命令时返回 undefined。
+	 */
 	redo():Undos |undefined {
 		let cmd:Undos |undefined = undefined;
 		if ( this.redos.length > 0 ) {
@@ -111,6 +142,10 @@ class History {
 		return cmd;
 	}
 
+	/**
+	 * 收集两个栈中已有 json 属性的命令数据。
+	 * @returns 包含 undos 和 redos 的对象，未启用历史序列化时两者均为空数组。
+	 */
 	toJSON() {
 		const history:{undos?:Array<string>,redos?:Array<string>} = {};
 		history.undos = [];
@@ -133,6 +168,11 @@ class History {
 		return history;
 	}
 
+	/**
+	 * 按命令类型创建实例，追加到现有历史栈并更新 ID 计数器，不回放命令。
+	 * @param json - 包含 undos 和 redos 数组的历史数据，传入 undefined 时跳过。
+	 * @throws 记录中的 type 没有对应的命令构造器时抛出 TypeError。
+	 */
 	fromJSON( json ) {
 		if ( json === undefined ) return;
 
@@ -162,6 +202,7 @@ class History {
 		useDispathSignal( "historyChanged",this.undos[ this.undos.length - 1 ] );
 	}
 
+	/** 清空两个历史栈并重置 ID 计数器，不撤销已应用到场景的操作。 */
 	clear() {
 		this.undos = [];
 		this.redos = [];
@@ -170,6 +211,10 @@ class History {
 		useDispathSignal("historyChanged");
 	}
 
+	/**
+	 * 连续撤销或重做以切换到指定历史位置，结束时统一派发场景树和历史变更信号。
+	 * @param id - 目标命令 ID，传入 -1 回到执行首条命令之前。
+	 */
 	goToState( id:number ) {
 		setActive("sceneGraphChanged",false);
 		setActive("historyChanged",false);
@@ -196,6 +241,11 @@ class History {
 		useDispathSignal("historyChanged",cmd);
 	}
 
+	/**
+	 * 撤销后逐条回放命令，补齐缺失的 JSON 数据，再切换到指定历史位置。
+	 * 此操作会实际修改场景，不更改应用的 history 配置。
+	 * @param id - 回放结束后要恢复的命令 ID，-1 表示初始状态。
+	 */
 	enableSerialization( id ) {
 		/**
 		 * 因为可能有命令在 this.undos && this.redos

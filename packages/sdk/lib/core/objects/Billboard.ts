@@ -15,6 +15,10 @@ export interface BillboardEventMap extends THREE.Object3DEventMap {
     redraw: { url:string }
 }
 
+/**
+ * 创建位于原点的广告牌配置，图像和文本初始均隐藏。
+ * @returns 一份独立的配置，默认图像为 32 × 32 像素，文字大小为 16 像素。
+ */
 export const getDefaultBillboardOptions = () => ({
     name: "Billboard",
     position: [0, 0, 0],
@@ -70,12 +74,21 @@ export const getDefaultBillboardOptions = () => ({
     }
 })
 
+/**
+ * 将图像和文本合成为面向相机的精灵贴图。
+ * 图像加载后转发 imgLoaded，纹理重绘后按宽高比更新几何并转发 redraw。
+ */
 export default class Billboard extends THREE.Sprite<BillboardEventMap> {
     type = 'Billboard';
     isBillboard = true;
 
     options = getDefaultBillboardOptions();
 
+    /**
+     * 将传入配置合并到广告牌默认值，设置对象名称和局部位置，并创建动态贴图。
+     * @param options - 广告牌的名称、位置及图文排版设置，图像旋转角以度为单位。
+     * @param material - 可复用的精灵材质。传入时会保留原贴图的采样和变换设置，并将其 map 替换为广告牌贴图。
+     */
     constructor(options: IBillboard.options, material?: THREE.SpriteMaterial) {
         super()
 
@@ -146,7 +159,9 @@ export default class Billboard extends THREE.Sprite<BillboardEventMap> {
     }
 
     /**
-     * 获取json配置
+     * 将当前名称和局部位置写入配置副本，再附到精灵序列化结果中。
+     * @param meta - Three.js 序列化时共用的资源缓存，单独导出可省略。
+     * @returns 含 object.options 的对象记录，原始 options 保持不变。
      */
     toJSON(meta?: THREE.JSONMeta) {
         const options = JSON.parse(JSON.stringify(this.options));
@@ -160,7 +175,9 @@ export default class Billboard extends THREE.Sprite<BillboardEventMap> {
     }
 
     /**
-     * 从json配置解析
+     * 从图文配置和已解析的材质重建广告牌。
+     * @param json - 含 options 和 SpriteMaterial 实例的记录，材质需先由加载器解析。
+     * @returns 使用该材质并重建动态贴图的广告牌。
      */
     static fromJSON(json: { material: THREE.SpriteMaterial, options: IBillboard.options }) {
         return new Billboard(json.options, json.material);
