@@ -121,7 +121,7 @@ export function isHtmlPanelObject(object:Object3D | null){
  * @param object - 遍历起点，默认为 App.scene。
  * @returns 保留原始动画引用和重复项的新数组。
  */
-export function getAnimations(object = App.scene) {
+export function getAnimations(object:Object3D = App.scene) {
     const animations: any = [];
 
     object.traverse(function (object) {

@@ -24,6 +24,7 @@
 		"types": ["node"],
 		"typeRoots": ["./node_modules/@types/", "./types/"],
 		"paths": {
+			"@astral3d/engine": ["./lib/index.ts"],
 			"@/*": ["./lib/*"]
 		},
 		"emitDeclarationOnly": true, // 只输出声明文件(ts 产物)

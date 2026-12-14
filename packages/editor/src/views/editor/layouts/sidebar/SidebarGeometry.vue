@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import {ref, reactive, onMounted,onBeforeUnmount, defineAsyncComponent} from "vue";
+import {ref, reactive, computed, onMounted, onBeforeUnmount, defineAsyncComponent, type Component} from "vue";
 import { VertexNormalsHelper } from 'three/examples/jsm/helpers/VertexNormalsHelper.js';
 import {App,Hooks,SetGeometryValueCommand} from '@astral3d/engine';
 import {t} from "@/language";
@@ -14,10 +14,14 @@ const geometryData = reactive({
   name: "",
   bounds: {x: 0, y: 0, z: 0}
 })
-let currentGeometryType: string = "";
-let currentParametersComponent: any = null;
+const panels = import.meta.glob<Component>("./geometry/Sidebar.Geometry.*Geometry.vue", { import: "default" });
+const currentParametersComponent = computed(() => {
+  const load = panels[`./geometry/Sidebar.Geometry.${geometryData.type}.vue`];
+  return load && defineAsyncComponent(load);
+});
 
 onMounted(() => {
+  build();
   Hooks.useAddSignal("objectSelected", build);
   Hooks.useAddSignal("geometryChanged", build);
 })
@@ -26,20 +30,13 @@ onBeforeUnmount(() => {
   Hooks.useRemoveSignal("geometryChanged", build);
 })
 
-async function build(object) {
-  if (object && object.geometry) {
-    currentGeometryType = "";
-
-    const geometry = object.geometry;
+function build() {
+  const geometry = App.selected?.geometry;
+  if (geometry) {
     hasGeometry.value = true;
     geometryData.type = geometry.type;
     geometryData.uuid = geometry.uuid;
     geometryData.name = geometry.name;
-
-    if (geometry.type !== "BufferGeometry" && currentGeometryType !== geometry.type) {
-      currentParametersComponent = defineAsyncComponent(() => import(`@/views/editor/layouts/sidebar/geometry/Sidebar.Geometry.${geometry.type}.vue`));
-      currentGeometryType = geometry.type;
-    }
 
     if (geometry.boundingBox === null) geometry.computeBoundingBox();
     const boundingBox = geometry.boundingBox;
@@ -76,7 +73,6 @@ const update = (method: string) => {
 </script>
 
 <template>
-  <!--  emphasis: 禁止使用v-if，否则内部子组件频繁卸载，当上一次selected为null时重新选择模型会因为刚挂载组件无法触发signals  -->
   <div v-show="hasGeometry">
     <!-- type -->
     <div class="sider-scene-geometry-item">
@@ -118,16 +114,9 @@ const update = (method: string) => {
     </div>
 
     <!-- parameters -->
-    <div>
+    <div v-if="hasGeometry">
       <SidebarGeometryModifiers v-if="geometryData.type === 'BufferGeometry'"/>
-      <Suspense v-else>
-        <template #default>
-          <currentParametersComponent></currentParametersComponent>
-        </template>
-        <template #fallback>
-          <p> Loading... </p>
-        </template>
-      </Suspense>
+      <component v-else-if="currentParametersComponent" :is="currentParametersComponent" :key="geometryData.uuid"/>
     </div>
 
     <!-- buffer geometry -->

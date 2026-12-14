@@ -9,7 +9,16 @@
     "main": "./dist/astral3d.es.js",
     "module": "./dist/astral3d.es.js",
     "types": "./dist/types/index.d.ts",
+    "typesVersions": {
+        "*": {
+            "ai": ["dist/types/lib/ai/index.d.ts"]
+        }
+    },
     "exports": {
+        "./ai": {
+            "types": "./dist/types/lib/ai/index.d.ts",
+            "import": "./dist/ai/index.js"
+        },
         ".": {
             "types": "./dist/types/index.d.ts",
             "import": "./dist/astral3d.es.js",
@@ -17,8 +26,10 @@
         }
     },
     "scripts": {
-        "dev": "vite",
-        "build": "tsc && vite build"
+        "ai:artifacts": "node --experimental-strip-types scripts/ai/ai-artifacts.mjs",
+        "ai:build": "pnpm ai:artifacts && vite build --mode ai",
+        "dev": "pnpm ai:artifacts && vite",
+        "build": "pnpm ai:artifacts && tsc && vite build && vite build --mode ai"
     },
     "dependencies": {
         "@babel/runtime": "7.27.0",
@@ -34,9 +45,12 @@
         "web-ifc-three": "^0.0.126"
     },
     "devDependencies": {
+        "acorn": "^8.16.0",
+        "ajv": "^8.13.0",
         "@astral3d/build-vite-plugins": "workspace:^",
         "@types/node": "catalog:",
         "@types/three": "catalog:",
+        "markdown-it": "^14.1.1",
         "rollup-plugin-visualizer": "catalog:",
         "typescript": "catalog:",
         "vite": "catalog:",

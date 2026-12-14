@@ -9,6 +9,24 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 
 // @ts-ignore
 export default defineConfig(async ({mode, command}) => {
+    // AI 入口只输出 ES 模块，复用宿主的引擎和 Three.js 实例。
+    if (command === 'build' && mode === 'ai') {
+        return {
+            publicDir: false,
+            build: {
+                outDir: 'dist/ai',
+                lib: {
+                    entry: resolve(__dirname, 'lib/ai/index.ts'),
+                    formats: ['es'],
+                    fileName: () => 'index.js'
+                },
+                rollupOptions: {
+                    external: ['@astral3d/engine', 'three']
+                }
+            }
+        }
+    }
+
     const root = process.cwd();
     const env = loadEnv(mode, root);
     //LoadEnv读取的布尔类型是一个字符串。此函数可以转换为布尔类型
@@ -56,6 +74,7 @@ export default defineConfig(async ({mode, command}) => {
                 tsconfigPath: './tsconfig.json',
                 // 覆盖tsconfig.json对应配置
                 include: ["lib", "types"],
+                copyDtsFiles: true,
                 // 是否生成类型入口文件.会基于 package.json 的 `types` 字段生成
                 insertTypesEntry: true,
                 // 是否将所有的类型合并到一个文件中

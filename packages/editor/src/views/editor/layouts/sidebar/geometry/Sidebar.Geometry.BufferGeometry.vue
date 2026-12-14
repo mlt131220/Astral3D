@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import {ref, reactive, onMounted, onBeforeUnmount} from "vue";
-import {Hooks} from "@astral3d/engine";
+import {App, Hooks} from "@astral3d/engine";
 import {t} from "@/language";
 
 const isBufferGeometry = ref(false);
@@ -13,6 +13,7 @@ const objectData = reactive<any>({
 })
 
 onMounted(() => {
+  updateRows();
   Hooks.useAddSignal("objectSelected", updateRows)
   Hooks.useAddSignal("geometryChanged", updateRows)
 })
@@ -21,17 +22,12 @@ onBeforeUnmount(() => {
   Hooks.useRemoveSignal("geometryChanged", updateRows)
 })
 
-async function updateRows(object) {
-  if (object === null || object === undefined) return;
-
-  const geometry = object.geometry;
+function updateRows() {
+  const geometry = App.selected?.geometry;
   if (geometry && geometry.isBufferGeometry) {
     isBufferGeometry.value = true;
 
-    const index = geometry.index;
-    if (index !== null) {
-      objectData.index = (index.count).format();
-    }
+    objectData.index = geometry.index?.count.format() ?? null;
 
     objectData.attributes = geometry.attributes;
 

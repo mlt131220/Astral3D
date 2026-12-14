@@ -4,6 +4,7 @@
     "description": "Astral3D Engine",
     "author": "ErSan <mlt131220@163.com>",
     "scripts": {
+        "ai:artifacts": "pnpm -C packages/sdk ai:artifacts",
         "docs:dev": "pnpm run -C packages/docs docs:dev",
         "docs:dev-clean": "pnpm run -C packages/docs docs:dev-clean",
         "docs:build": "pnpm run -C packages/docs docs:build",

@@ -36,9 +36,9 @@ export default defineConfig(async ({mode, command}) => {
         enableConfig:VITE_ENABLE_CONFIG_GENERATE
     });
 
-    // 为@monaco-editor定义define
+     // 浏览器只需要运行模式，不能注入构建机的凭据。
     const define:any = {
-        "process.env": process.env
+        "process.env": { NODE_ENV: process.env.NODE_ENV }
     };
     if (mode === "development") {
         dotenv.config({ path: ".env.development" });
